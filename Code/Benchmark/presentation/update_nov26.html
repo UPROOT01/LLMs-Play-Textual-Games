@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Weekly Update · 20 – 26 November 2026</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  :root {
+    --ink: #1d2433; --ink2: #4a5468; --muted: #7b8497; --line: #e3e6ec; --bg: #f6f7f9; --card: #ffffff;
+    --blue: #2a78d6; --green: #1f8a4c; --red: #c8463d; --amber: #c27a00; --purple: #5b4bb5; --gray: #9aa3b2;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #20242c; font-family: "Inter", "Segoe UI", system-ui, sans-serif; color: var(--ink); }
+  .deck { position: relative; width: 100vw; height: 100vh; overflow: hidden; }
+  .slide {
+    position: absolute; inset: 0; margin: auto; width: min(100vw, 177.78vh); height: min(100vh, 56.25vw);
+    background: var(--bg); padding: 4.2% 5.5% 5%; display: none; flex-direction: column;
+    font-size: min(2.3vh, 1.3vw);
+  }
+  .slide.active { display: flex; }
+  .slide h1 { font-size: 2.6em; margin: 0 0 .25em; letter-spacing: -.01em; }
+  .slide h2 { font-size: 2.0em; margin: 0 0 .75em; letter-spacing: -.01em; }
+  .slide h3 { font-size: 1.08em; margin: 0 0 .5em; color: var(--ink2); text-transform: uppercase; letter-spacing: .06em; }
+  .slide p, .slide li { font-size: 1.18em; line-height: 1.44; color: var(--ink); }
+  .slide ul { margin: .2em 0 0; padding-left: 1.2em; }
+  .slide li { margin: .32em 0; }
+  .kicker { color: var(--blue); font-weight: 700; text-transform: uppercase; letter-spacing: .1em; font-size: .92em; margin-bottom: .5em; }
+  .cols { display: grid; grid-template-columns: 1fr 1fr; gap: 2em; min-height: 0; align-items: start; margin-top: .3em; }
+  .cols.c3 { grid-template-columns: 1fr 1fr 1fr; gap: 1.4em; }
+  .cols.wide-left { grid-template-columns: 1.32fr 1fr; }
+  .cols.wide-right { grid-template-columns: 1fr 1.32fr; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 1em 1.25em; }
+  .card p, .card li { font-size: 1.06em; margin: .35em 0; }
+  .card p:first-child { margin-top: 0; }
+  .card p:last-child { margin-bottom: 0; }
+  .big { font-size: 2.6em; font-weight: 800; line-height: 1.05; font-variant-numeric: tabular-nums; }
+  .note { color: var(--muted); font-size: .96em !important; margin-top: auto; }
+  .tag { display: inline-block; padding: .1em .55em; border-radius: 99px; font-size: .86em; font-weight: 600; background: #e8eefb; color: var(--blue); vertical-align: middle; }
+  .tag.red { background: #fbe9e7; color: var(--red); }
+  .tag.green { background: #e5f4eb; color: var(--green); }
+  .tag.amber { background: #fbf1df; color: var(--amber); }
+  .tag.purple { background: #efecfa; color: var(--purple); }
+  .tag.gray { background: #eceff4; color: var(--ink2); }
+  blockquote { margin: .4em 0; padding: .55em .9em; border-left: 4px solid var(--blue); background: #eef3fb; font-size: 1.04em; line-height: 1.42; border-radius: 0 6px 6px 0; }
+  blockquote.red { border-color: var(--red); background: #fbefed; }
+  blockquote.green { border-color: var(--green); background: #ebf6ef; }
+  blockquote.amber { border-color: var(--amber); background: #fdf6e7; }
+  code { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: .9em; background: #eceff4; padding: .05em .35em; border-radius: 4px; }
+  table { border-collapse: collapse; width: 100%; font-size: 1.05em; }
+  th, td { text-align: left; padding: .4em .55em; border-bottom: 1px solid var(--line); }
+  th { color: var(--ink2); font-weight: 600; font-size: .86em; text-transform: uppercase; letter-spacing: .04em; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  tr.hl td { background: #eef3fb; font-weight: 600; }
+  tr.hl-green td { background: #e8f5ed; font-weight: 600; }
+  tr.hl-red td { background: #fbefed; }
+
+  /* bar charts */
+  .bars { display: flex; flex-direction: column; gap: .48em; margin-top: .25em; }
+  .bar { display: grid; grid-template-columns: 9.2em 1fr 4.4em; align-items: center; gap: .65em; font-size: 1.02em; }
+  .bar.narrow { grid-template-columns: 6.8em 1fr 3.6em; }
+  .bar .label { color: var(--ink2); text-align: right; white-space: nowrap; }
+  .bar .track { height: 1.38em; background: #e9ecf1; border-radius: 4px; position: relative; overflow: hidden; }
+  .bar .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; width: 0; transition: width .65s ease; }
+  .bar .val { font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .slide.active .fill { width: var(--w); }
+
+  /* grouped comparison bars */
+  .pair { display: flex; flex-direction: column; gap: .22em; }
+  .pair .track { height: 1.05em; }
+
+  .footer { position: absolute; left: 5.5%; right: 9em; bottom: 2.2%; display: flex; justify-content: space-between; color: var(--muted); font-size: .92em; }
+  .progress { position: absolute; left: 0; bottom: 0; height: 4px; background: var(--blue); transition: width .3s; }
+  .nav { position: fixed; right: 14px; bottom: 12px; display: flex; gap: 6px; z-index: 5; }
+  .nav button { background: #ffffffcc; border: 1px solid #cfd4dc; border-radius: 6px; padding: 4px 10px; cursor: pointer; font-size: 14px; }
+  .title-slide { justify-content: center; background: linear-gradient(135deg, #1d2433 0%, #2a3a5c 100%); color: #fff; }
+  .title-slide h1 { font-size: 3.2em; color: #fff; max-width: 84%; }
+  .title-slide p { color: #c9d3e6; font-size: 1.42em; max-width: 78%; }
+  .title-slide .kicker { color: #8fb8f2; }
+  .flow { display: flex; align-items: stretch; gap: .7em; margin: .4em 0 .8em; }
+  .flow .step { flex: 1; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: .75em .95em; }
+  .flow .step b { display: block; margin-bottom: .25em; font-size: 1.05em; }
+  .flow .step p { font-size: .98em; margin: 0; color: var(--ink2); }
+  .flow .arrow { align-self: center; color: var(--muted); font-size: 1.6em; }
+  .legend { display: flex; gap: 1.1em; font-size: .96em; color: var(--ink2); margin: .45em 0 0; flex-wrap: wrap; }
+  .legend span::before { content: ""; display: inline-block; width: .85em; height: .85em; border-radius: 2px; margin-right: .35em; vertical-align: -.1em; background: var(--c); }
+  .stack { display: flex; height: 2em; border-radius: 5px; overflow: hidden; margin: .35em 0; }
+  .stack div { display: flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; font-size: .95em; border-right: 2px solid var(--bg); }
+  .stack div:last-child { border-right: none; }
+  .stacked { display: flex; flex-direction: column; gap: .75em; }
+  .stat-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1em; margin: .4em 0 .8em; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: .85em 1.05em; }
+  .stat .label { font-size: .9em; color: var(--ink2); text-transform: uppercase; letter-spacing: .05em; font-weight: 600; }
+  .stat .sub { font-size: .96em; color: var(--ink2); margin-top: .25em; }
+  .delta-pos { color: var(--green); font-weight: 700; }
+  .delta-neg { color: var(--red); font-weight: 700; }
+  .delta-flat { color: var(--muted); font-weight: 600; }
+</style>
+</head>
+<body>
+<div class="deck" id="deck">
+
+<!-- 1: TITLE -->
+<section class="slide title-slide">
+  <div class="kicker">Thesis progress · weekly update</div>
+  <h1>Grounded prompts, summary memory, and a hidden thinking confound</h1>
+  <p>Scaling to 14B, testing <code>CoT_grounded</code> and <code>lsr4</code>, and discovering that Qwen3's soft <code>/no_think</code> tag silently decays over long trajectories.</p>
+  <p style="font-size:1.05em; margin-top:2em; color:#9fb0cc">Qwen3-8B / 14B · gpt-oss-20b · SmolLM3-3B · DeepSeek-R1-8B &nbsp;·&nbsp; 20 – 26 November 2026</p>
+</section>
+
+<!-- 2: WHAT WE RAN -->
+<section class="slide">
+  <div class="kicker">Scope · 2,300+ new cooking games</div>
+  <h2>What we built and ran since last week</h2>
+  <div class="flow">
+    <div class="step">
+      <b>1. New prompt: <code>CoT_grounded</code></b>
+      <p>Game-agnostic CoT: follow in-game steps literally, check missing prerequisites before irreversible actions, gentler loop recovery.</p>
+    </div>
+    <div class="arrow">→</div>
+    <div class="step">
+      <b>2. New memory mode: <code>lsr4</code></b>
+      <p>Think every 4 turns, then compress the reasoning into a 3-sentence summary kept in context (vs full last note in <code>lr4</code>).</p>
+    </div>
+    <div class="arrow">→</div>
+    <div class="step">
+      <b>3. New models &amp; control grid</b>
+      <p>Added <code>Qwen3-14B-AWQ</code>, <code>SmolLM3-3B</code>, <code>DeepSeek-R1-8B</code>, plus a 300-game <code>+strictnothink</code> control.</p>
+    </div>
+  </div>
+  <div class="cols">
+    <div class="card">
+      <h3>Grid 1 · <code>cooking_grounded.yaml</code></h3>
+      <p>Modes <code>0 / er4 / lr4 / lsr4 / e1</code> × <code>CoT</code> &amp; <code>CoT_grounded</code> × levels 1, 3, 5, 7, 9 × seeds 1–10 (50 games/cell).</p>
+      <p><b>Finished:</b> <code>Qwen3-8B</code>, <code>Qwen3-14B</code>, <code>gpt-oss-20b</code> (1,500 valid games) + <code>SmolLM3</code> (invalidated) &amp; <code>DeepSeek</code> (109 partial).</p>
+    </div>
+    <div class="card">
+      <h3>Grid 2 · <code>cooking_strictnothink.yaml</code></h3>
+      <p>Triggered by a drift bug found in Qwen3 logs: <code>Qwen3-8B</code> &amp; <code>Qwen3-14B</code> × <code>er4 / lr4 / lsr4</code> × <code>CoT+strictnothink</code> (300 games).</p>
+      <p>Hard-prefills Qwen3's official <code>enable_thinking=False</code> token sequence on every non-thinking turn.</p>
+    </div>
+  </div>
+  <p class="note">Paired tests on identical (level, seed) cells: Wilcoxon signed-rank for score, exact McNemar for wins and eat-ingredient losses.</p>
+</section>
+
+<!-- 3: COT_GROUNDED -->
+<section class="slide">
+  <div class="kicker">Experiment 1 · Prompt engineering</div>
+  <h2><code>CoT_grounded</code> helps 8B, hurts 14B, and leaves gpt-oss flat</h2>
+  <div class="cols wide-left">
+    <div>
+      <table>
+        <tr>
+          <th>Model (pooled 4 think modes, n=200)</th>
+          <th class="num">Score Δ</th>
+          <th class="num">Wins</th>
+          <th class="num">Eat-loss</th>
+          <th class="num">Tokens</th>
+        </tr>
+        <tr class="hl-green">
+          <td><code>Qwen3-8B-FP8</code></td>
+          <td class="num delta-pos">+0.042 <small>(p=.10)</small></td>
+          <td class="num">39 → 48</td>
+          <td class="num delta-pos">23% → 12%</td>
+          <td class="num">+41%</td>
+        </tr>
+        <tr class="hl-red">
+          <td><code>Qwen3-14B-AWQ</code></td>
+          <td class="num delta-neg">−0.072 <small>(p=.0015)</small></td>
+          <td class="num delta-neg">77 → 53</td>
+          <td class="num">11% → 14%</td>
+          <td class="num">+42%</td>
+        </tr>
+        <tr>
+          <td><code>gpt-oss-20b</code> <small>(+oneline)</small></td>
+          <td class="num delta-flat">+0.015 <small>(p=.51)</small></td>
+          <td class="num">31 → 30</td>
+          <td class="num">18% → 18%</td>
+          <td class="num">+17%</td>
+        </tr>
+      </table>
+      <blockquote class="red" style="margin-top:.8em">
+        <b>Why 14B regressed:</b> <code>14B</code> obeys the literal-step / anti-shortcut rule too rigidly — in <code>e1</code> it repeats <code>prepare meal</code> (<em>"You still miss something."</em>) 25–45 times until <code>max_steps</code> (<code>step_limit</code> jumps <code>14% → 38%</code>, wins collapse <code>48% → 22%</code>, <code>p = 0.0072</code>).
+      </blockquote>
+    </div>
+    <div class="stacked">
+      <div class="card">
+        <h3>Where 8B gained</h3>
+        <p>Halved premature eating (<code>46 → 24</code>, <code>p = 0.0021</code>), lifted <code>er4</code> by <code>+0.101</code>, and pushed <code>lsr4</code> to <b>34% wins</b>.</p>
+      </div>
+      <div class="card">
+        <h3>Mode <code>0</code> dropped everywhere</h3>
+        <p>Longer system prompt without thinking hurt all three models: <code>8B −0.093</code> (<code>p=.012</code>), <code>14B −0.066</code> (<code>p=.008</code>), <code>gpt-oss −0.039</code>.</p>
+      </div>
+    </div>
+  </div>
+  <p class="note">Takeaway: defensive prompt rules are scale-sensitive — guardrails that rescue an 8B model can paralyze a stronger 14B model.</p>
+</section>
+
+<!-- 4: THE DRIFT CONFOUND -->
+<section class="slide">
+  <div class="kicker">Methodological discovery · Qwen3 soft switch</div>
+  <h2>Soft <code>/no_think</code> is not sticky: models drift back into thinking</h2>
+  <div class="cols wide-left">
+    <div>
+      <h3>Capped normal turns by turns since last self-eval (<code>CoT er4</code>)</h3>
+      <div class="bars">
+        <div class="bar narrow"><span class="label">before 1st</span><span class="track"><span class="fill" style="--w:0%; background:var(--gray)"></span></span><span class="val">0%</span></div>
+        <div class="bar narrow"><span class="label"><code>since = 1</code></span><span class="track"><span class="fill" style="--w:2%; background:var(--green)"></span></span><span class="val">1–2%</span></div>
+        <div class="bar narrow"><span class="label"><code>since = 2</code></span><span class="track"><span class="fill" style="--w:19%; background:var(--amber)"></span></span><span class="val">9–19%</span></div>
+        <div class="bar narrow"><span class="label"><code>since = 3</code></span><span class="track"><span class="fill" style="--w:38%; background:var(--amber)"></span></span><span class="val">27–38%</span></div>
+        <div class="bar narrow"><span class="label"><code>since = 4</code></span><span class="track"><span class="fill" style="--w:49%; background:var(--red)"></span></span><span class="val">43–49%</span></div>
+        <div class="bar narrow"><span class="label"><code>since = 5+</code></span><span class="track"><span class="fill" style="--w:53%; background:var(--red)"></span></span><span class="val">50–53%</span></div>
+      </div>
+      <p style="margin-top:.6em">When prior reasoning is stripped (<code>er4</code>) or summarized (<code>14B lsr4</code>, up to <b>71%</b> at <code>since=5+</code>), <code>8B</code> and <code>14B</code> start outputting <code>&lt;think&gt;</code> on normal turns, hit <code>NORMAL_MAX_TOKENS = 100</code>, and get replaced by random <code>help</code> / <code>look</code>.</p>
+    </div>
+    <div class="stacked">
+      <div class="card">
+        <h3>Why this confounded <code>lr4</code> vs <code>er4</code></h3>
+        <p>Capped normal turns in <code>CoT</code>:</p>
+        <ul>
+          <li><code>8B</code>: <code>er4</code> <b>18.1%</b> vs <code>lr4</code> <b>0.6%</b></li>
+          <li><code>14B</code>: <code>er4</code> <b>16.9%</b>, <code>lsr4</code> <b>19.9%</b> vs <code>lr4</code> <b>5.8%</b></li>
+          <li><code>4B</code>: unaffected (<code>0.0–0.6%</code>)</li>
+        </ul>
+      </div>
+      <div class="card" style="border-color:var(--green); background:#f3faf5">
+        <h3 style="color:var(--green)">Fix: <code>+strictnothink</code></h3>
+        <p>Prefills Qwen3's official <code>enable_thinking=False</code> header (<code>&lt;think&gt;\n\n&lt;/think&gt;\n\n</code>) at generation time without storing it in context.</p>
+        <p><b>Result:</b> capped turns <b>17–20% → 0.0–0.2%</b>, tokens <b>−15% to −22%</b>.</p>
+      </div>
+    </div>
+  </div>
+  <p class="note">Qwen3's docs say /no_think is sticky in multi-turn chat, so it was only appended at since = 1. Hard prefilling matches SmolLM3 and gpt-oss.</p>
+</section>
+
+<!-- 5: STRICT NO-THINK RESULTS -->
+<section class="slide">
+  <div class="kicker">Experiment 2 · Controlled ablation (<code>CoT+strictnothink</code>, 300 games)</div>
+  <h2>Memory is real on 8B — and vanishes on 14B</h2>
+  <div class="cols">
+    <div>
+      <h3><code>Qwen3-8B-FP8</code> · win rate (score, tokens)</h3>
+      <div class="bars">
+        <div class="bar"><span class="label"><code>er4</code> strict</span><span class="track"><span class="fill" style="--w:28%; background:var(--gray)"></span></span><span class="val">14%</span></div>
+        <div class="bar"><span class="label"><code>lsr4</code> strict</span><span class="track"><span class="fill" style="--w:56%; background:var(--blue)"></span></span><span class="val">28%</span></div>
+        <div class="bar"><span class="label"><code>lr4</code> strict</span><span class="track"><span class="fill" style="--w:64%; background:var(--green)"></span></span><span class="val">32%</span></div>
+        <div class="bar"><span class="label"><code>e1</code> CoT (ref)</span><span class="track"><span class="fill" style="--w:24%; background:var(--amber)"></span></span><span class="val">12%</span></div>
+      </div>
+      <div class="card" style="margin-top:.7em">
+        <p><b>Memory holds cleanly at 0.0% capping:</b></p>
+        <p><code>lr4</code> beats <code>er4</code> by <b>+0.173 score</b> (<code>p = 0.004</code>) and <b>32% vs 14% wins</b> (<code>p = 0.035</code>) at fewer tokens (<code>10.7k</code> vs <code>14.6k</code>).</p>
+        <p>Both <code>lr4</code> and <code>lsr4</code> (<code>9.5k</code> tok) beat <code>e1</code> (<code>43.6k</code> tok, <code>p = 0.02</code>).</p>
+      </div>
+    </div>
+    <div>
+      <h3><code>Qwen3-14B-AWQ</code> · win rate (score, tokens)</h3>
+      <div class="bars">
+        <div class="bar"><span class="label"><code>er4</code> CoT (drift)</span><span class="track"><span class="fill" style="--w:64%; background:var(--red)"></span></span><span class="val">32%</span></div>
+        <div class="bar"><span class="label"><code>er4</code> strict</span><span class="track"><span class="fill" style="--w:96%; background:var(--green)"></span></span><span class="val">48%</span></div>
+        <div class="bar"><span class="label"><code>lr4</code> strict</span><span class="track"><span class="fill" style="--w:84%; background:var(--blue)"></span></span><span class="val">42%</span></div>
+        <div class="bar"><span class="label"><code>lsr4</code> strict</span><span class="track"><span class="fill" style="--w:76%; background:var(--blue)"></span></span><span class="val">38%</span></div>
+        <div class="bar"><span class="label"><code>e1</code> CoT (ref)</span><span class="track"><span class="fill" style="--w:96%; background:var(--amber)"></span></span><span class="val">48%</span></div>
+      </div>
+      <div class="card" style="margin-top:.7em">
+        <p><b>The 14B memory gap was the drift confound:</b></p>
+        <p>Clean <code>er4</code> jumps <b>32% → 48% wins</b> (<code>0.628 → 0.685</code>), matching <code>e1</code> (24 vs 24, <code>p = 1.00</code>) at <b>30% of the tokens</b> (<code>7.5k</code> vs <code>25.3k</code>).</p>
+        <p><code>lr4 − er4 = −0.029</code> (<code>p = 0.48</code>) — no memory edge.</p>
+      </div>
+    </div>
+  </div>
+  <p class="note">50 games per mode (levels 1, 3, 5, 7, 9 × seeds 1–10). e1 has no normal turns so CoT e1 already had 0.0% capping.</p>
+</section>
+
+<!-- 6: EAT-LOSS COLLAPSE -->
+<section class="slide">
+  <div class="kicker">Finding · Revisiting last week's eating-ingredient failure</div>
+  <h2>Fixing drift cuts fatal <code>eat</code> mistakes 4× — but 8B still stalls without memory</h2>
+  <div class="stat-row">
+    <div class="stat">
+      <div class="label">Pooled <code>er4 + lsr4</code> (n=200)</div>
+      <div class="big" style="color:var(--green)">20.5% → 5.0%</div>
+      <div class="sub">41 → 10 eat-losses &nbsp;·&nbsp; McNemar <b>p = 0.000002</b></div>
+    </div>
+    <div class="stat">
+      <div class="label"><code>Qwen3-8B er4</code> alone</div>
+      <div class="big" style="color:var(--blue)">36% → 8%</div>
+      <div class="sub">p = 0.0013 — but wins stayed flat (12% → 14%)</div>
+    </div>
+    <div class="stat">
+      <div class="label"><code>Qwen3-14B er4</code> alone</div>
+      <div class="big" style="color:var(--green)">14% → 4%</div>
+      <div class="sub">Rescued games turned directly into wins (32% → 48%)</div>
+    </div>
+  </div>
+  <div class="cols">
+    <div>
+      <h3>How <code>Qwen3-8B er4</code> outcomes shifted</h3>
+      <div class="legend"><span style="--c:var(--green)">won</span><span style="--c:var(--red)">ate ingredient</span><span style="--c:var(--amber)">cook / cut loss</span><span style="--c:var(--gray)">step limit</span></div>
+      <p style="margin:.5em 0 0"><code>CoT er4</code> (18% capped turns)</p>
+      <div class="stack"><div style="width:12%; background:var(--green)">12</div><div style="width:36%; background:var(--red)">36</div><div style="width:32%; background:var(--amber)">32</div><div style="width:20%; background:var(--gray)">20</div></div>
+      <p style="margin:.5em 0 0"><code>strictnothink er4</code> (0% capped)</p>
+      <div class="stack"><div style="width:14%; background:var(--green)">14</div><div style="width:8%; background:var(--red)">8</div><div style="width:42%; background:var(--amber)">42</div><div style="width:30%; background:var(--gray)">30</div></div>
+      <p style="margin:.5em 0 0"><code>strictnothink lr4</code> (kept memory)</p>
+      <div class="stack"><div style="width:32%; background:var(--green)">32</div><div style="width:14%; background:var(--red)">14</div><div style="width:40%; background:var(--amber)">40</div><div style="width:14%; background:var(--gray)">14</div></div>
+    </div>
+    <div class="stacked">
+      <div class="card">
+        <h3>What actually happened</h3>
+        <p>In the original <code>CoT</code> logs, <b>38 of 41</b> fatal <code>eat</code> commands occurred on normal turns (30 on <code>since = 1–2</code>).</p>
+        <p>Enforcing clean non-thinking turns removed most premature eating on <b>both</b> scales — even without kept memory.</p>
+      </div>
+      <div class="card">
+        <h3>Why 8B and 14B diverged</h3>
+        <p>Without memory, <code>8B er4</code> merely traded eating losses for cutting losses (<code>8% → 18%</code>) and timeouts (<code>20% → 30%</code>). Keeping the last note (<code>lr4</code>) is what lets <code>8B</code> actually finish.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 7: LSR4 & GPT-OSS -->
+<section class="slide">
+  <div class="kicker">Memory compression &amp; replication</div>
+  <h2><code>lsr4</code> matches <code>lr4</code> on 8B; <code>gpt-oss</code> replicate favors <code>lr4</code> over <code>e1</code></h2>
+  <div class="cols">
+    <div class="card">
+      <h3>3-sentence summary memory (<code>lsr4</code>)</h3>
+      <table>
+        <tr><th>Model</th><th class="num"><code>er4</code></th><th class="num"><code>lsr4</code></th><th class="num"><code>lr4</code></th></tr>
+        <tr class="hl-green"><td><code>8B</code> strict <small>(win% / tok)</small></td><td class="num">14% / 14.6k</td><td class="num"><b>28% / 9.5k</b></td><td class="num">32% / 10.7k</td></tr>
+        <tr><td><code>8B</code> pooled CoT+g <small>(n=100)</small></td><td class="num">16%</td><td class="num"><b>28%</b> <small>(p=.036)</small></td><td class="num">29%</td></tr>
+        <tr><td><code>14B</code> strict <small>(win% / tok)</small></td><td class="num"><b>48% / 7.5k</b></td><td class="num">38% / 5.6k</td><td class="num">42% / 6.2k</td></tr>
+        <tr><td><code>gpt-oss</code> pooled <small>(n=100)</small></td><td class="num">16%</td><td class="num">16%</td><td class="num">21%</td></tr>
+      </table>
+      <p style="margin-top:.6em">On <code>8B</code>, compressing the reasoning to 3 sentences keeps almost the full win-rate gain (and cuts eat-losses to <b>4%</b>) at the lowest token cost of any thinking mode.</p>
+      <p>On <code>gpt-oss</code>, summarizing shrunk future thoughts (<code>477 → 194</code> tok/think) and brought no gain.</p>
+    </div>
+    <div class="card">
+      <h3><code>gpt-oss-20b</code> replicate (n = 100 / mode)</h3>
+      <p>Pooling last week's <code>CoT+nonempty+oneline</code> with this week's <code>CoT+oneline</code> (0 retries in both → identical runs):</p>
+      <div class="bars" style="margin:.6em 0">
+        <div class="bar narrow"><span class="label"><code>lr4</code> · 5.6k</span><span class="track"><span class="fill" style="--w:70%; background:var(--green)"></span></span><span class="val">21%</span></div>
+        <div class="bar narrow"><span class="label"><code>er4</code> · 6.5k</span><span class="track"><span class="fill" style="--w:40%; background:var(--blue)"></span></span><span class="val">12%</span></div>
+        <div class="bar narrow"><span class="label"><code>e1</code> · 38.6k</span><span class="track"><span class="fill" style="--w:27%; background:var(--amber)"></span></span><span class="val">8%</span></div>
+      </div>
+      <ul>
+        <li><code>lr4</code> beats <code>e1</code> in wins: <b>16 : 3</b> (<code>p = 0.0044</code>) at <b>7× fewer tokens</b>.</li>
+        <li><code>lr4</code> vs <code>er4</code>: <code>0.501</code> vs <code>0.459</code>, wins <code>21%</code> vs <code>12%</code> (<code>p = 0.078</code> — suggestive, still borderline).</li>
+      </ul>
+    </div>
+  </div>
+  <p class="note">Also fixed a minor bug in agent._summarize(): empty reasonings no longer trigger a hallucinated summary call (affected 6.9% of 8B summaries before the fix).</p>
+</section>
+
+<!-- 8: OTHER MODELS & ENGINEERING -->
+<section class="slide">
+  <div class="kicker">Other models &amp; infrastructure</div>
+  <h2>Two failed model runs diagnosed, plus benchmark hardening</h2>
+  <div class="cols">
+    <div class="stacked">
+      <div class="card">
+        <h3><code>SmolLM3-3B</code> <span class="tag amber">fixed · ready to re-run</span></h3>
+        <ul>
+          <li><b>Bug 1:</b> <code>think_prefill = ""</code> caused it to mimic plain normal turns and skip <code>&lt;think&gt;</code> on ~99% of self-evals (400 runs discarded).</li>
+          <li><b>Bug 2:</b> after fixing <code>think_prefill</code> + <code>enforce_eager=True</code>, it scored points but hit <code>10k</code>-token verbatim repetition loops on <b>24.6%</b> of thinks (~2.6 games/h).</li>
+          <li><b>Fix:</b> profile-level <code>sampling_overrides</code> using HF's official recipe (<code>temp=0.6, top_p=0.95</code>) + <code>repetition_penalty=1.08</code> on thinking turns only.</li>
+        </ul>
+      </div>
+      <div class="card">
+        <h3><code>DeepSeek-R1-Distill-Llama-8B</code> <span class="tag red">dropped</span></h3>
+        <p>109 partial games, <b>0% wins</b>. Outputs conversational prose on normal turns (<em>"You seem to want to talk to someone..."</em>) → 100% loops in mode <code>0</code>, 71–100% step limits with thinking.</p>
+      </div>
+    </div>
+    <div class="stacked">
+      <div class="card">
+        <h3>Benchmark fixes shipped</h3>
+        <ul>
+          <li><b><code>+strictnothink</code> option</b> (<code>agent.py</code>, <code>gate.py</code>): hard prefill for soft-switch profiles; unit-tested with legacy equivalence preserved.</li>
+          <li><b>Jericho command clamping</b> (<code>engine.py</code>): strips NUL bytes and clamps commands to 190 UTF-8 bytes before <code>env.step()</code> to prevent libfrotz / UTF-8 crashes on runaway outputs.</li>
+          <li><b>Empty summary guard</b> (<code>agent.py</code>): skips LLM summary call when reasoning is empty.</li>
+          <li><b>Runner controls</b> (<code>run_remote.py</code>, Colab): <code>N_PARALLEL</code> override and automatic Colab compute-unit detachment.</li>
+        </ul>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 9: SUMMARY & NEXT -->
+<section class="slide">
+  <div class="kicker">Synthesis · where the thesis stands</div>
+  <h2>A capability "sweet spot" for reasoning memory</h2>
+  <div class="cols">
+    <div class="card">
+      <h3>What holds after the strict control</h3>
+      <ul>
+        <li><b>Small models (<code>1.7B</code>, <code>4B</code>):</b> kept memory does not help — they loop or time out regardless. <span class="tag gray">no gain</span></li>
+        <li><b>Mid-scale (<code>Qwen3-8B</code>):</b> genuine, replicated memory benefit. <code>lr4</code> (32% wins) and <code>lsr4</code> (28%) beat both clean <code>er4</code> (14%) and <code>e1</code> (12%) at a fraction of the tokens. <span class="tag green">strong gain</span></li>
+        <li><b>Stronger scale (<code>Qwen3-14B</code>):</b> clean ephemeral <code>er4</code> already saturates <code>e1</code> (<b>48% wins</b> at <b>30%</b> of the tokens); keeping memory adds nothing. <span class="tag blue">saturated</span></li>
+        <li><b>Methodology:</b> soft <code>/no_think</code> tags decay in multi-turn trajectories — hard prefilling is required for valid thinking-schedule ablations. <span class="tag purple">method</span></li>
+      </ul>
+    </div>
+    <!-- <div class="card">
+      <h3>Next steps</h3>
+      <ul>
+        <li><b>Re-run <code>SmolLM3-3B</code></b> with the new sampling override to add a third clean small-model family.</li>
+        <li><b>Check <code>gpt-oss-20b</code></b> at larger <code>n</code> or tool-call format to settle the borderline <code>lr4</code> vs <code>er4</code> gap (<code>p = 0.078</code>).</li>
+        <li><b>Next research direction:</b> decide whether to test lightweight LoRA / adaptive thinking (e.g. learning when/how to keep a short state note) on <code>Qwen3-8B</code> where the memory gap is largest.</li>
+      </ul>
+    </div> -->
+  </div>
+  <p class="note">Full logs and statistics in Code/Benchmark/THESIS_LOG.md (entries of 24 – 25 November 2026).</p>
+</section>
+
+</div>
+
+<div class="footer" id="footer"><span>Weekly update · 20 – 26 November 2026</span><span id="counter"></span></div>
+<div class="progress" id="progress"></div>
+<div class="nav"><button onclick="go(-1)">‹</button><button onclick="go(1)">›</button><button onclick="toggleFs()">⛶</button></div>
+
+<script>
+  const slides = [...document.querySelectorAll(".slide")];
+  let current = Math.max(0, Math.min(slides.length - 1, parseInt(location.hash.slice(1) || "1", 10) - 1)) || 0;
+  function show(i) {
+    current = Math.max(0, Math.min(slides.length - 1, i));
+    slides.forEach((s, j) => s.classList.toggle("active", j === current));
+    document.getElementById("counter").textContent = `${current + 1} / ${slides.length}`;
+    document.getElementById("progress").style.width = `${100 * (current + 1) / slides.length}%`;
+    document.getElementById("footer").style.display = current === 0 ? "none" : "flex";
+    history.replaceState(null, "", "#" + (current + 1));
+  }
+  function go(d) { show(current + d); }
+  function toggleFs() { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); }
+  document.addEventListener("keydown", e => {
+    if (["ArrowRight", "PageDown", " ", "Enter"].includes(e.key)) { e.preventDefault(); go(1); }
+    if (["ArrowLeft", "PageUp", "Backspace"].includes(e.key)) { e.preventDefault(); go(-1); }
+    if (e.key === "Home") show(0);
+    if (e.key === "End") show(slides.length - 1);
+    if (e.key === "f") toggleFs();
+  });
+  document.getElementById("deck").addEventListener("click", e => {
+    if (e.target.closest("button, a, pre")) return;
+    go(e.clientX > window.innerWidth / 3 ? 1 : -1);
+  });
+  show(current);
+</script>
+</body>
+</html>
