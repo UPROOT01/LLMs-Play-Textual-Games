@@ -1,0 +1,56 @@
+# Round 1 — Gate-LoRA training config (Cooking, Qwen3-8B)
+#
+# Trains a lightweight single-token YES/NO Gate-LoRA adapter on the 399 Round 0 counterfactual states
+# (cooking levels 2, 4, 6, 8; seeds 1-10) using 4-bit NF4 QLoRA on `Qwen/Qwen3-8B` (exact same architecture
+# and parameter names as `Qwen/Qwen3-8B-FP8` used by vLLM at inference time).
+#
+# Design choices grounded in Round 0 (`rl_configs/ROUND0_SUMMARY.md`):
+# - Mild terminal weights (+0.10*won - 0.20*lost) raise LOO rollout reliability from r=0.59 -> 0.63.
+# - Token-cost penalty (lambda=0.015 per 1k think tokens) yields 28.6% positive labels (114/399, right on
+#   the 25-30% CV-Oracle sweet spot) and a naturally balanced 52.9% / 47.1% weighted loss split.
+# - Clipped advantage weights max(0.01, min(|u|, 0.25)) prevent a few extreme +-0.5/+1.35 swings from
+#   dominating gradients.
+# - Strict game-grouped validation split: seeds 1-8 train (32 games, ~320 states) vs seeds 9-10 val
+#   (8 games, ~79 states). Held-out eval levels 1, 3, 5, 7, 9 are never touched during training.
+
+base_model: Qwen/Qwen3-8B
+profile: qwen3
+load_in_4bit: true
+bf16: true
+
+# Prompt & tokenization (shared identically with gate_lora.py at vLLM inference time)
+max_prompt_chars: 14000
+max_seq_tokens: 4608
+yes_token: "YES"
+no_token: "NO"
+
+# Target & loss
+win_bonus: 0.10
+death_penalty: 0.20
+token_penalty: 0.015
+clip_weight: 0.25
+tie_weight: 0.01
+anchor_ce_weight: 0.05       # keeps YES/NO as top-2 tokens in vLLM logprobs
+
+# Game-grouped validation split (stratified across levels 2, 4, 6, 8)
+val_seeds: [9, 10]
+
+# LoRA architecture (attention-only keeps params small, regularizes well on ~320 states,
+# and is 100% compatible with vLLM FP8+LoRA Punica kernels)
+lora_r: 16
+lora_alpha: 32
+lora_dropout: 0.05
+target_modules:
+  - q_proj
+  - k_proj
+  - v_proj
+  - o_proj
+
+# Optimization (~5-8 min total on a single L4 24 GB)
+epochs: 4
+grad_accum_steps: 8
+learning_rate: 1.0e-4
+weight_decay: 0.01
+warmup_ratio: 0.10
+max_grad_norm: 1.0
+seed: 46

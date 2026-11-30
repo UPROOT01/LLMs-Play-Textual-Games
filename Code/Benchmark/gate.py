@@ -46,10 +46,10 @@ import re
 
 from c4solver import analyze_scores, move_quality
 
-GATE_PATTERN = re.compile(r"^(?P<kind>oracle|crit|self|rand|surp|tactic|fail)(?P<second>idle|stuck)?(?P<n>\d*)$")
+GATE_PATTERN = re.compile(r"^(?P<kind>oracle|crit|self|rand|surp|tactic|fail|lora)(?P<second>idle|stuck)?(?P<n>\d*)$")
 SECOND_TRIGGERS = {"idle": ("tactic", "fail"), "stuck": ("fail",)} # second trigger -> the gates that can have it
 STUCK_MAX_DISTINCT = 2 # stuck: the last W commands are at most this many different ones (as the loop detector of run.py)
-TEXTUAL_GATES = ("fail", "rand") # the gates of the textual games: they need no board (agent.SelfEvalAgent makes them)
+TEXTUAL_GATES = ("fail", "rand", "lora") # the gates of the textual games: they need no board (agent.SelfEvalAgent makes them)
 DUEL_ONLY_GATES = ("oracle", "crit", "self", "surp", "tactic") # they read the position of a two-player game
 # what a textual game answers when it did not understand or could not do the command (memory_analysis.py reads the
 # logs with the same pattern)
@@ -89,6 +89,11 @@ def parse_gate(name):
         if not n:
             raise ValueError("grand needs a percentage: e.g. grand30")
         return kind, int(n)
+    if kind == "lora":
+        pct = int(n) if n else 50
+        if not (0 <= pct <= 100):
+            raise ValueError(f"glora threshold must be between 0 and 100, got {pct}")
+        return kind, pct
     if kind == "crit":
         return kind, int(n) if n else 1
     if n:
@@ -414,4 +419,7 @@ def make_gate(name, solver=None):
         return TacticGate()
     if kind == "fail":
         return FailGate()
+    if kind == "lora":
+        from gate_lora import LoraGate
+        return LoraGate(threshold_percent=n)
     return RandomGate(n)

@@ -90,16 +90,33 @@ def play_game(agent, path, max_steps=100, loop_window=None, loop_max_distinct=2)
 class Engine:
     """A model loaded in vLLM, that plays games with play()."""
 
-    def __init__(self, model, gpu_memory_utilization=0.9, seed=46, stop_tokens=None, **llm_settings):
+    def __init__(self, model, gpu_memory_utilization=0.9, seed=46, stop_tokens=None, lora_path=None, **llm_settings):
         """llm_settings: other arguments of vllm.LLM (e.g. max_model_len, kv_cache_dtype, quantization).
         stop_tokens: the tokens that end a generation, for the models whose format has more than one end
-        (profiles.GptOss); None: the tokenizer's end-of-sequence token."""
+        (profiles.GptOss); None: the tokenizer's end-of-sequence token.
+        lora_path: optional path to a PEFT LoRA adapter directory (e.g. Gate-LoRA) served via vLLM LoRARequest
+        only on requests with use_lora=True; the base player requests stay 100% frozen (lora_request=None)."""
         os.environ.setdefault("VLLM_ENABLE_V1_MULTIPROCESSING", "0") # engine in this process: no subprocess to spawn from a notebook
         os.environ.setdefault("VLLM_LOGGING_LEVEL", "WARNING")
+        import json
         from transformers import AutoTokenizer, GenerationConfig
         from vllm import LLM
         import vllm
         self.model = model
+        self.lora_path = lora_path
+        self.lora_request = None
+        if lora_path:
+            if not os.path.isdir(lora_path):
+                raise FileNotFoundError(f"LoRA adapter directory not found: {lora_path!r}")
+            rank = 16
+            cfg_path = os.path.join(lora_path, "adapter_config.json")
+            if os.path.isfile(cfg_path):
+                with open(cfg_path) as f:
+                    rank = max(16, int(json.load(f).get("r", 16)))
+            llm_settings.setdefault("enable_lora", True)
+            llm_settings.setdefault("max_lora_rank", rank)
+            from vllm.lora.request import LoRARequest
+            self.lora_request = LoRARequest("gate_lora", 1, os.path.abspath(lora_path))
         self.tokenizer = AutoTokenizer.from_pretrained(model)
         try:
             config = GenerationConfig.from_pretrained(model)
@@ -146,6 +163,8 @@ class Engine:
               f"{model}: unknown KV cache size, n_parallel='auto' plays {FALLBACK_PARALLEL} games at a time")
         self.description = dict(backend=f"vllm {vllm.__version__}", gpu_memory_utilization=gpu_memory_utilization,
                                 **llm_settings)
+        if lora_path:
+            self.description["lora_path"] = lora_path
 
     def _sync_preemptions(self):
         if getattr(self, "_preempt_counter", None) is not None:
@@ -284,8 +303,12 @@ class Engine:
                 for request in new_requests:
                     request_id = str(next(_request_ids))
                     in_vllm[request_id] = request
+                    add_kwargs = {}
+                    if request.get("use_lora") and getattr(self, "lora_request", None) is not None:
+                        add_kwargs["lora_request"] = self.lora_request
                     self.backend.add_request(request_id, {"prompt_token_ids": request["ids"]},
-                                             self._sampling_params(request["max_tokens"], request["sampling"]))
+                                             self._sampling_params(request["max_tokens"], request["sampling"]),
+                                             **add_kwargs)
 
                 for key, agent, outcome in done_now:
                     if isinstance(outcome, BaseException):
@@ -315,7 +338,14 @@ class Engine:
                             completion = output.outputs[0]
                             generated += len(completion.token_ids)
                             with state.condition:
-                                request["output"] = (list(completion.token_ids), completion.finish_reason == "length")
+                                if request.get("return_logprobs"):
+                                    lps = getattr(completion, "logprobs", None)
+                                    top_lp = lps[0] if lps else None
+                                    request["output"] = (list(completion.token_ids),
+                                                         completion.finish_reason == "length", top_lp)
+                                else:
+                                    request["output"] = (list(completion.token_ids),
+                                                         completion.finish_reason == "length")
                                 state.condition.notify_all()
 
                 if verbose and time.perf_counter() - last_display > 2: # the loop runs at every generated token
@@ -512,11 +542,7 @@ class _State:
         self.error = None # set when the main thread stops, to wake up and stop the games
 
     def generate_function(self, max_model_len):
-        def generate(prompt_ids, max_tokens, sampling):
-            max_tokens = min(max_tokens, max_model_len - len(prompt_ids))
-            if max_tokens < 1: # the context is full: same as an answer that reaches the limit
-                return [], True
-            request = {"ids": list(prompt_ids), "max_tokens": max_tokens, "sampling": sampling, "output": None}
+        def _submit(request):
             with self.condition:
                 self.pending.append(request)
                 self.condition.notify_all()
@@ -524,6 +550,33 @@ class _State:
                 if request["output"] is None:
                     raise RuntimeError("play stopped") from self.error
             return request["output"]
+
+        def generate(prompt_ids, max_tokens, sampling):
+            max_tokens = min(max_tokens, max_model_len - len(prompt_ids))
+            if max_tokens < 1: # the context is full: same as an answer that reaches the limit
+                return [], True
+            request = {"ids": list(prompt_ids), "max_tokens": max_tokens, "sampling": sampling, "output": None}
+            return _submit(request)
+
+        def score_tokens(prompt_ids, yes_id, no_id, use_lora=True):
+            """Single-token forward pass returning (prob_yes, margin, output_ids, source) via top-20 logprobs."""
+            from gate_lora import prob_from_top_logprobs
+            ids = list(prompt_ids)
+            if len(ids) >= max_model_len:
+                ids = ids[-(max_model_len - 1):]
+            request = {
+                "ids": ids,
+                "max_tokens": 1,
+                "sampling": dict(temperature=0.0, top_p=1.0, top_k=-1, min_p=0.0, logprobs=20),
+                "use_lora": bool(use_lora),
+                "return_logprobs": True,
+                "output": None,
+            }
+            output_ids, _, top_lp = _submit(request)
+            prob_yes, margin, source = prob_from_top_logprobs(top_lp, yes_id, no_id)
+            return prob_yes, margin, output_ids, source
+
+        generate.score_tokens = score_tokens
         return generate
 
 

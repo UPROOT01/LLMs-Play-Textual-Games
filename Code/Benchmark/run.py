@@ -145,7 +145,8 @@ def summary(grid, results, read, models=None):
           "(the token estimate uses some games already played with the same mode, models, games and prompts of the grid)")
 
 
-def _run_model_subprocess(script, grid, model, results, read, limit, n_parallel, gpu_memory_utilization, verbose):
+def _run_model_subprocess(script, grid, model, results, read, limit, n_parallel, gpu_memory_utilization, verbose,
+                          lora_path=None):
     """Runs one model of a grid in a fresh Python process so the OS reclaims 100% of GPU memory when it finishes."""
     with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as tmp:
         yaml.safe_dump(grid, tmp, sort_keys=False)
@@ -156,6 +157,8 @@ def _run_model_subprocess(script, grid, model, results, read, limit, n_parallel,
                "--in-process"]
         if limit is not None:
             cmd += ["--limit", str(limit)]
+        if lora_path:
+            cmd += ["--lora-path", lora_path]
         if not verbose:
             cmd += ["--quiet"]
         cmd += ["--read", *list(read)]
@@ -169,13 +172,14 @@ def _run_model_subprocess(script, grid, model, results, read, limit, n_parallel,
 
 
 def run_grid(grid, results, read=(LEGACY_RESULTS,), models=None, limit=None, n_parallel="auto",
-             gpu_memory_utilization=0.9, verbose=True, isolate_models="auto"):
+             gpu_memory_utilization=0.9, verbose=True, isolate_models="auto", lora_path=None):
     """Plays the games of the grid (a path or a dict of load_grid()) not yet played, and saves their records in results.
     read: other results folders whose games are not played again. models: only these models of the grid.
     limit: at most this many games per model (e.g. for a pilot).
     n_parallel: games played at the same time, or "auto": as many as fit in the GPU memory (see engine.ContextBudget).
     isolate_models: True runs each model in its own subprocess so the OS reclaims all VRAM between models (preventing
-    vLLM V1 multi-model OOM); "auto" isolates whenever >1 model has unplayed games and Engine is not monkeypatched."""
+    vLLM V1 multi-model OOM); "auto" isolates whenever >1 model has unplayed games and Engine is not monkeypatched.
+    lora_path: optional PEFT LoRA adapter folder for `glora<T>` / `lglora<T>` modes (overrides grid['lora_path'])."""
     import engine as engine_mod
     from agent import SelfEvalAgent
     from profiles import model_settings
@@ -183,6 +187,7 @@ def run_grid(grid, results, read=(LEGACY_RESULTS,), models=None, limit=None, n_p
     if isinstance(grid, str):
         grid = load_grid(grid)
     check_modes(grid)
+    lora_path = lora_path if lora_path is not None else grid.get("lora_path")
     folders = [results, *read]
     selected = [m for m in grid["models"] if not models or m in models]
     pending = [(m, [g for g in grid_games(grid, [m]) if not is_played(folders, g)]) for m in selected]
@@ -199,7 +204,7 @@ def run_grid(grid, results, read=(LEGACY_RESULTS,), models=None, limit=None, n_p
                 continue
             print(f"{model}: launching isolated process ({len(to_play)} games to play)")
             _run_model_subprocess(os.path.abspath(__file__), grid, model, results, read,
-                                  limit, n_parallel, gpu_memory_utilization, verbose)
+                                  limit, n_parallel, gpu_memory_utilization, verbose, lora_path=lora_path)
         return
 
     Engine = engine_mod.Engine
@@ -208,7 +213,10 @@ def run_grid(grid, results, read=(LEGACY_RESULTS,), models=None, limit=None, n_p
         if not to_play:
             continue
         profile, settings = model_settings(model)
-        engine = Engine(model, gpu_memory_utilization=gpu_memory_utilization, **settings)
+        engine_kwargs = dict(settings)
+        if lora_path:
+            engine_kwargs["lora_path"] = lora_path
+        engine = Engine(model, gpu_memory_utilization=gpu_memory_utilization, **engine_kwargs)
 
         def make_job(game_id):
             model, game, prompt, mode, level, seed = game_id
@@ -258,6 +266,7 @@ def main():
     parser.add_argument("--n-parallel", default="auto",
                         help="games played at the same time, or auto: as many as fit in the GPU memory")
     parser.add_argument("--gpu-memory-utilization", type=float, default=0.9)
+    parser.add_argument("--lora-path", default=None, help="optional PEFT LoRA adapter folder for glora/lglora modes")
     parser.add_argument("--dry-run", action="store_true", help="only show what is played and what is left")
     parser.add_argument("--in-process", action="store_true",
                         help="do not spawn one subprocess per model (used internally by isolated runs)")
@@ -269,7 +278,8 @@ def main():
     else:
         n_parallel = args.n_parallel if args.n_parallel == "auto" else int(args.n_parallel)
         run_grid(grid, args.results, args.read, args.model, args.limit, n_parallel, args.gpu_memory_utilization,
-                 verbose=not args.quiet, isolate_models=False if args.in_process else "auto")
+                 verbose=not args.quiet, isolate_models=False if args.in_process else "auto",
+                 lora_path=args.lora_path)
 
 
 if __name__ == "__main__":
