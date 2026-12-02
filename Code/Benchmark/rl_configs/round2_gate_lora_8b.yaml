@@ -1,0 +1,55 @@
+# Round 2 — DAgger Gate-LoRA Training Config (Cooking, Qwen3-8B)
+#
+# Trains Gate-LoRA v2 on the DAgger dataset union:
+#   Round 0 (off-policy lgrand25 states, N=399) + Round 2 (on-policy lglora50 states, N~350-400)
+#
+# Key upgrades over Round 1 (`rl_configs/ROUND1_SUMMARY.md`):
+# - `prompt_version: v2` removes the OOD status-line shortcuts (`Turns since last think: never`,
+#   `Kept reasoning in context: no`, unbounded large idle integers) by using bounded buckets
+#   (`0-2` / `3-5` / `6+`) and a generic `Repeating recent commands: yes/no` indicator.
+# - Saves `gate_lora_meta.json` inside `best_adapter/` and `last_adapter/` so `Engine` + `LoraGate`
+#   automatically switch to `prompt_version: v2` at live vLLM inference time (zero train/eval skew).
+# - Strict game-grouped validation split: seeds 1-8 train (32 games across both rounds) vs
+#   seeds 9-10 val (8 games across both rounds), reporting both aggregate and per-source val metrics.
+
+base_model: Qwen/Qwen3-8B
+profile: qwen3
+load_in_4bit: true
+bf16: true
+
+# Prompt & tokenization (v2: bounded buckets + command-repetition indicator)
+prompt_version: v2
+max_prompt_chars: 14000
+max_seq_tokens: 4608
+yes_token: "YES"
+no_token: "NO"
+
+# Target & loss (same calibrated mild-terminal + token-cost objective as Round 1)
+win_bonus: 0.10
+death_penalty: 0.20
+token_penalty: 0.015
+clip_weight: 0.25
+tie_weight: 0.01
+anchor_ce_weight: 0.05
+
+# Game-grouped validation split (stratified across levels 2, 4, 6, 8 and both Round 0 & Round 2)
+val_seeds: [9, 10]
+
+# LoRA architecture (attention-only, compatible with vLLM FP8+LoRA Punica kernels)
+lora_r: 16
+lora_alpha: 32
+lora_dropout: 0.05
+target_modules:
+  - q_proj
+  - k_proj
+  - v_proj
+  - o_proj
+
+# Optimization
+epochs: 4
+grad_accum_steps: 8
+learning_rate: 1.0e-4
+weight_decay: 0.01
+warmup_ratio: 0.10
+max_grad_norm: 1.0
+seed: 47

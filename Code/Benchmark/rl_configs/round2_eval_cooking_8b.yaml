@@ -1,0 +1,25 @@
+# Round 2 — Held-out Evaluation Grid (Cooking, Qwen3-8B-FP8, CoT+strictnothink)
+#
+# Evaluates the Round 2 DAgger Gate-LoRA on the untouched held-out cooking eval split
+# (levels 1, 3, 5, 7, 9; seeds 1-10 = 50 games per mode).
+#
+# Modes:
+# - lglora50 : natural calibrated p(YES) >= 0.50 operating point
+# - lglora35 : higher-budget operating point (more thinking)
+# - lglora65 : tighter-budget operating point (more selective)
+#
+# IMPORTANT: Save into `--results results_round2/eval_cooking` and pass `--read results`
+# (do NOT pass `--read results_round1/eval_cooking`, or Round 1's `lglora50` records would
+# cause Round 2's `lglora50` to be skipped!). Compare directly against Round 1's `lglora50`,
+# `lgfail`, `lgrand25` in `results_round1/eval_cooking` and `lr4`/`er4`/`lsr4` in `results/`.
+
+models:
+  - Qwen/Qwen3-8B-FP8
+modes: [lglora50, lglora35, lglora65]
+prompts: [CoT+strictnothink]
+games:
+  cooking: [1, 3, 5, 7, 9]
+seeds: 1-10
+max_steps: 100
+loop_window: 20
+loop_max_distinct: 2

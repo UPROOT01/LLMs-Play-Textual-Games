@@ -251,6 +251,7 @@ MODELS = {
 # vLLM's own kernels. It halves the context that fits (Qwen3-8B-FP8 on 24 GB: enough for Connect Four, tight for
 # cooking); the record keeps the settings, so the games played this way can be told apart (no kv_cache_dtype).
 NO_FP8_KV_CACHE = "NO_FP8_KV_CACHE"
+MAX_MODEL_LEN_ENV = "MAX_MODEL_LEN"
 
 
 def model_settings(model):
@@ -263,6 +264,8 @@ def model_settings(model):
     profile = PROFILES[settings.pop("profile")]()
     if os.environ.get(NO_FP8_KV_CACHE) == "1": # see NO_FP8_KV_CACHE
         settings.pop("kv_cache_dtype", None)
+    if os.environ.get(MAX_MODEL_LEN_ENV):
+        settings["max_model_len"] = int(os.environ[MAX_MODEL_LEN_ENV])
     if profile.stop_tokens: # read by engine.Engine, not by vLLM
         settings["stop_tokens"] = list(profile.stop_tokens)
     return profile, settings

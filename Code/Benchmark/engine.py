@@ -105,6 +105,7 @@ class Engine:
         self.model = model
         self.lora_path = lora_path
         self.lora_request = None
+        self.lora_meta = {}
         if lora_path:
             if not os.path.isdir(lora_path):
                 raise FileNotFoundError(f"LoRA adapter directory not found: {lora_path!r}")
@@ -113,6 +114,8 @@ class Engine:
             if os.path.isfile(cfg_path):
                 with open(cfg_path) as f:
                     rank = max(16, int(json.load(f).get("r", 16)))
+            from gate_lora import load_gate_meta
+            self.lora_meta = load_gate_meta(lora_path)
             llm_settings.setdefault("enable_lora", True)
             llm_settings.setdefault("max_lora_rank", rank)
             from vllm.lora.request import LoRARequest
@@ -165,6 +168,8 @@ class Engine:
                                 **llm_settings)
         if lora_path:
             self.description["lora_path"] = lora_path
+            if self.lora_meta:
+                self.description["lora_meta"] = dict(self.lora_meta)
 
     def _sync_preemptions(self):
         if getattr(self, "_preempt_counter", None) is not None:
@@ -288,7 +293,7 @@ class Engine:
                     if index is None:
                         break
                     key, make_agent, play_kwargs = jobs.pop(index)
-                    agent = make_agent(state.generate_function(self.max_model_len))
+                    agent = make_agent(state.generate_function(self.max_model_len, lora_meta=getattr(self, "lora_meta", None)))
                     playing[key] = agent
                     with state.condition:
                         state.running += 1
@@ -541,7 +546,7 @@ class _State:
         self.running = 0
         self.error = None # set when the main thread stops, to wake up and stop the games
 
-    def generate_function(self, max_model_len):
+    def generate_function(self, max_model_len, lora_meta=None):
         def _submit(request):
             with self.condition:
                 self.pending.append(request)
@@ -577,6 +582,7 @@ class _State:
             return prob_yes, margin, output_ids, source
 
         generate.score_tokens = score_tokens
+        generate.lora_meta = dict(lora_meta or {})
         return generate
 
 

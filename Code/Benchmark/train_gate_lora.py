@@ -28,12 +28,14 @@ import yaml
 from gate_lora import (
     DEFAULT_MAX_PROMPT_CHARS,
     DEFAULT_NO_TOKEN,
+    DEFAULT_PROMPT_VERSION,
     DEFAULT_YES_TOKEN,
     build_gate_prompt_from_record,
     calibrate_thresholds,
     compute_training_targets,
     evaluate_gate_scores,
     resolve_yes_no_ids,
+    save_gate_meta,
     split_by_game,
 )
 from profiles import PROFILES
@@ -43,6 +45,7 @@ DEFAULTS = dict(
     profile="qwen3",
     load_in_4bit=True,
     bf16=True,
+    prompt_version=DEFAULT_PROMPT_VERSION,
     max_prompt_chars=DEFAULT_MAX_PROMPT_CHARS,
     max_seq_tokens=4608,
     yes_token=DEFAULT_YES_TOKEN,
@@ -80,26 +83,55 @@ def load_train_config(path):
     return cfg
 
 
-def load_records(data_path):
-    """Loads Round 0 states from a JSONL file or a directory containing `round0_states.jsonl`."""
-    if os.path.isdir(data_path):
-        data_path = os.path.join(data_path, "round0_states.jsonl")
-    if not os.path.isfile(data_path):
-        raise FileNotFoundError(f"Round 0 dataset not found: {data_path!r}")
+def _resolve_jsonl_path(path):
+    if os.path.isdir(path):
+        for candidate in ("round0_states.jsonl", "round2_states.jsonl", "states.jsonl"):
+            p = os.path.join(path, candidate)
+            if os.path.isfile(p):
+                return p
+        jsonls = sorted(f for f in os.listdir(path) if f.endswith(".jsonl"))
+        if len(jsonls) == 1:
+            return os.path.join(path, jsonls[0])
+        raise FileNotFoundError(f"No states .jsonl found in directory: {path!r}")
+    if not os.path.isfile(path):
+        raise FileNotFoundError(f"Counterfactual dataset not found: {path!r}")
+    return path
+
+
+def load_records(data_paths):
+    """Loads counterfactual states from one or more JSONL files/folders (supporting DAgger dataset aggregation).
+    Deduplicates by `state_id` and tags each record with `_source` (file stem)."""
+    if isinstance(data_paths, str):
+        paths = [data_paths]
+    else:
+        paths = list(data_paths)
     rows = []
-    with open(data_path) as f:
-        for line in f:
-            line = line.strip()
-            if line:
-                rows.append(json.loads(line))
+    seen_ids = set()
+    for raw_path in paths:
+        resolved = _resolve_jsonl_path(raw_path)
+        source_tag = os.path.splitext(os.path.basename(resolved))[0]
+        with open(resolved) as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                rec = json.loads(line)
+                sid = rec.get("state_id")
+                if sid is not None and sid in seen_ids:
+                    continue
+                if sid is not None:
+                    seen_ids.add(sid)
+                rec["_source"] = source_tag
+                rows.append(rec)
     if not rows:
-        raise ValueError(f"No states found in {data_path!r}")
+        raise ValueError(f"No states found in {data_paths!r}")
     return rows
 
 
 def prepare_examples(records, cfg, tokenizer):
     """Builds exact gate prompts, token IDs (bounded to `max_seq_tokens`), and training targets."""
     profile = PROFILES[cfg["profile"]]()
+    prompt_version = str(cfg.get("prompt_version", DEFAULT_PROMPT_VERSION))
     targets = compute_training_targets(
         records,
         win_bonus=cfg["win_bonus"],
@@ -112,14 +144,19 @@ def prepare_examples(records, cfg, tokenizer):
     examples = []
     truncated = 0
     for rec, tgt in zip(records, targets):
-        prompt = build_gate_prompt_from_record(rec, profile, max_prompt_chars=cfg["max_prompt_chars"])
+        prompt = build_gate_prompt_from_record(
+            rec,
+            profile,
+            max_prompt_chars=cfg["max_prompt_chars"],
+            prompt_version=prompt_version,
+        )
         ids = tokenizer.encode(prompt, add_special_tokens=False)
         if len(ids) > max_seq:
             # Keep system prompt prefix (first 160 tokens) + tail up to max_seq so the gate suffix is intact
             head = min(160, max_seq // 8)
             ids = ids[:head] + ids[-(max_seq - head):]
             truncated += 1
-        examples.append(dict(input_ids=ids, n_tokens=len(ids), target=tgt))
+        examples.append(dict(input_ids=ids, n_tokens=len(ids), target=tgt, source=rec.get("_source", "data")))
     return examples, truncated
 
 
@@ -145,8 +182,14 @@ def dry_run_summary(cfg, data_path, tokenizer=None, full_train=False):
     val_games = sorted(set(examples[i]["target"]["game_key"] for i in val_idx))
     assert not (set(train_games) & set(val_games)), "Leakage: game appears in both train and val!"
 
-    print(f"Round 1 Gate-LoRA config: base={cfg['base_model']} profile={cfg['profile']} "
+    by_src = {}
+    for ex in examples:
+        by_src[ex["source"]] = by_src.get(ex["source"], 0) + 1
+    src_str = ", ".join(f"{k}={v}" for k, v in sorted(by_src.items()))
+
+    print(f"Gate-LoRA config: base={cfg['base_model']} profile={cfg['profile']} prompt_version={cfg['prompt_version']} "
           f"r={cfg['lora_r']} alpha={cfg['lora_alpha']} targets={cfg['target_modules']}")
+    print(f"Sources ({len(examples)} states): {src_str}")
     print(f"Tokens: YES={cfg['yes_token']!r}({yes_id}), NO={cfg['no_token']!r}({no_id}) | "
           f"seq_len median={int(np.median(lens))}, p90={int(np.percentile(lens, 90))}, "
           f"max={int(lens.max())} (token-truncated: {truncated}/{len(examples)})")
@@ -164,6 +207,8 @@ def dry_run_summary(cfg, data_path, tokenizer=None, full_train=False):
         n_total=len(examples),
         n_train=len(train_idx),
         n_val=len(val_idx),
+        sources=by_src,
+        prompt_version=cfg["prompt_version"],
         yes_id=yes_id,
         no_id=no_id,
         max_tokens=int(lens.max()),
@@ -383,14 +428,48 @@ def train_gate_lora(cfg, data_path, out_dir, full_train=False):
                 best_epoch = epoch
                 best_val_margins = val_margins
                 model.save_pretrained(best_adapter_dir)
+                save_gate_meta(
+                    best_adapter_dir,
+                    prompt_version=cfg["prompt_version"],
+                    max_prompt_chars=cfg["max_prompt_chars"],
+                    yes_token=cfg["yes_token"],
+                    no_token=cfg["no_token"],
+                )
         else:
             print(f"[epoch {epoch}] train_loss={avg_loss:.4f} ({ep_sec:.0f} s)")
             history.append(dict(epoch=epoch, train_loss=round(avg_loss, 5), seconds=round(ep_sec, 1), val=None))
 
     model.save_pretrained(last_adapter_dir)
+    save_gate_meta(
+        last_adapter_dir,
+        prompt_version=cfg["prompt_version"],
+        max_prompt_chars=cfg["max_prompt_chars"],
+        yes_token=cfg["yes_token"],
+        no_token=cfg["no_token"],
+    )
     if not val_idx:
         model.save_pretrained(best_adapter_dir)
+        save_gate_meta(
+            best_adapter_dir,
+            prompt_version=cfg["prompt_version"],
+            max_prompt_chars=cfg["max_prompt_chars"],
+            yes_token=cfg["yes_token"],
+            no_token=cfg["no_token"],
+        )
         best_epoch = epochs
+
+    # Per-source validation breakdown (e.g. Round 0 vs Round 2 DAgger val slices)
+    val_by_source = {}
+    if best_val_margins is not None and val_idx:
+        sources = sorted(set(examples[i]["source"] for i in val_idx))
+        if len(sources) > 1:
+            print("\nBest-epoch validation breakdown by source:")
+            for src in sources:
+                sub_m = [m for m, i in zip(best_val_margins, val_idx) if examples[i]["source"] == src]
+                sub_t = [t for t, i in zip(val_targets, val_idx) if examples[i]["source"] == src]
+                sub_metrics = evaluate_gate_scores(sub_m, sub_t)
+                val_by_source[src] = sub_metrics
+                _print_val_line(src[:8], sub_metrics)
 
     thresholds = calibrate_thresholds(best_val_margins) if best_val_margins is not None else None
     if thresholds:
@@ -407,6 +486,7 @@ def train_gate_lora(cfg, data_path, out_dir, full_train=False):
             dict(
                 state_id=t["state_id"],
                 game_key=t["game_key"],
+                source=examples[i]["source"],
                 margin=round(float(m), 4),
                 delta_q_eval=round(t["delta_q_eval"], 5),
                 delta_norm=round(t["delta_norm"], 5),
@@ -414,7 +494,7 @@ def train_gate_lora(cfg, data_path, out_dir, full_train=False):
                 label=t["label"],
                 weight=round(t["weight"], 5),
             )
-            for m, t in zip(best_val_margins, val_targets)
+            for m, t, i in zip(best_val_margins, val_targets, val_idx)
         ]
         with open(os.path.join(out_dir, "val_predictions.json"), "w") as f:
             json.dump(val_preds, f, indent=2)
@@ -433,6 +513,7 @@ def train_gate_lora(cfg, data_path, out_dir, full_train=False):
         best_adapter_dir=best_adapter_dir,
         last_adapter_dir=last_adapter_dir,
         thresholds=thresholds,
+        val_by_source=val_by_source,
         history=history,
     )
     with open(os.path.join(out_dir, "training_report.json"), "w") as f:
@@ -451,17 +532,19 @@ def train_gate_lora(cfg, data_path, out_dir, full_train=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("config", help="YAML training config (e.g. rl_configs/round1_gate_lora_8b.yaml)")
-    parser.add_argument("--data", required=True, help="Path to round0_states.jsonl or results_round0 folder")
+    parser.add_argument("--data", nargs="+", required=True,
+                        help="One or more counterfactual .jsonl files or folders (e.g. round0 + round2 DAgger)")
     parser.add_argument("--out", default="results_round1/gate_lora_r1", help="Output folder for adapter and reports")
     parser.add_argument("--dry-run", action="store_true", help="Inspect split, prompts, and label balance without GPU")
-    parser.add_argument("--full-train", action="store_true", help="Train on all Round 0 games (no validation split)")
+    parser.add_argument("--full-train", action="store_true", help="Train on all games (no validation split)")
     args = parser.parse_args()
 
     cfg = load_train_config(args.config)
+    data_arg = args.data[0] if len(args.data) == 1 else args.data
     if args.dry_run:
-        dry_run_summary(cfg, args.data, full_train=args.full_train)
+        dry_run_summary(cfg, data_arg, full_train=args.full_train)
     else:
-        train_gate_lora(cfg, args.data, args.out, full_train=args.full_train)
+        train_gate_lora(cfg, data_arg, args.out, full_train=args.full_train)
 
 
 if __name__ == "__main__":

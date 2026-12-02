@@ -49,6 +49,7 @@ DEFAULTS = dict(
     base_mode="lgrand25",
     rollout_mode="0",
     keep="previous",
+    lora_path=None,
     game="cooking",
     levels=[2, 4, 6, 8],
     seeds="1-10",
@@ -56,6 +57,10 @@ DEFAULTS = dict(
     loop_window=20,
     loop_max_distinct=2,
     states_per_game=10,
+    sampling_strategy="uniform",
+    dagger_focus_fraction=0.5,
+    output_jsonl="round0_states.jsonl",
+    state_id_prefix="",
     k=3,
     horizon=5,
     win_bonus=0.25,
@@ -140,6 +145,8 @@ def load_config(path=None, overrides=None):
     cfg["levels"] = [int(lv) for lv in levels]
     if cfg["keep"] not in ("none", "last", "previous", "all"):
         raise ValueError(f"unknown keep mode {cfg['keep']!r}: none, last, previous, all")
+    if cfg["sampling_strategy"] not in ("uniform", "dagger"):
+        raise ValueError(f"unknown sampling_strategy {cfg['sampling_strategy']!r}: expected 'uniform' or 'dagger'")
     # Validate modes early
     parse_mode(cfg["base_mode"])
     if cfg["rollout_mode"] != "0":
@@ -342,28 +349,84 @@ def play_base_game(agent, path, max_steps=100, loop_window=20, loop_max_distinct
             env.close()
 
 
-def select_branch_turns(snapshots, states_per_game, rng):
-    """Selects up to states_per_game turns from a base trajectory, deduplicating repeated
-    loop states while stratifying evenly across episode progression."""
+def _stratified_sample(items, count, rng):
+    if count <= 0 or not items:
+        return []
+    if len(items) <= count:
+        return list(items)
+    n = len(items)
+    chosen = []
+    for i in range(count):
+        lo = int(i * n / count)
+        hi = max(lo + 1, int((i + 1) * n / count))
+        chosen.append(items[rng.randrange(lo, hi)])
+    return chosen
+
+
+def _is_dagger_focus(snap):
+    """True for states in the Round 1 Silence Trap blind spots: repeating/stuck commands, never having thought
+    by turn >= 4, long silence (>= 6 turns since last think), or a refused command where the gate stayed silent."""
+    if snap.get("stuck"):
+        return True
+    since = snap.get("since_last_think")
+    if since is None and int(snap.get("turn", 0)) >= 4:
+        return True
+    if since is not None and int(since) >= 6:
+        return True
+    if snap.get("last_rejected") and not snap.get("base_think"):
+        return True
+    return False
+
+
+def select_branch_turns(snapshots, states_per_game, rng, strategy="uniform", focus_fraction=0.5):
+    """Selects up to states_per_game turns from a base trajectory.
+
+    - strategy="uniform" (Round 0): deduplicates repeated (clean_obs, last_command) states and stratifies evenly.
+    - strategy="dagger"  (Round 2): preserves at least one stuck/long-idle revisit of repeated states and
+      dedicates up to `focus_fraction` of the budget to Silence Trap blind-spot states, filling the rest
+      with stratified normal-play turns.
+    """
     if not snapshots or states_per_game <= 0:
         return []
+    if strategy == "uniform":
+        seen = set()
+        candidates = []
+        for snap in snapshots:
+            key = (snap["clean_obs"], snap["last_command"])
+            if snap["turn"] >= 2 and key in seen:
+                continue
+            seen.add(key)
+            candidates.append(snap)
+        return _stratified_sample(candidates, states_per_game, rng)
+
     seen = set()
     candidates = []
     for snap in snapshots:
-        key = (snap["clean_obs"], snap["last_command"])
+        since = snap.get("since_last_think")
+        eff_since = int(snap.get("turn", 0)) if since is None else int(since)
+        key = (snap["clean_obs"], snap["last_command"], bool(snap.get("stuck")), eff_since >= 6)
         if snap["turn"] >= 2 and key in seen:
             continue
         seen.add(key)
         candidates.append(snap)
     if len(candidates) <= states_per_game:
         return list(candidates)
-    # Stratified sampling across progression buckets (deterministic given rng)
-    n = len(candidates)
-    chosen = []
-    for i in range(states_per_game):
-        lo = int(i * n / states_per_game)
-        hi = max(lo + 1, int((i + 1) * n / states_per_game))
-        chosen.append(candidates[rng.randrange(lo, hi)])
+
+    focus_cands = [s for s in candidates if _is_dagger_focus(s)]
+    normal_cands = [s for s in candidates if not _is_dagger_focus(s)]
+    if not focus_cands:
+        return _stratified_sample(candidates, states_per_game, rng)
+
+    focus_quota = min(len(focus_cands), max(1, int(round(states_per_game * float(focus_fraction)))))
+    chosen = _stratified_sample(focus_cands, focus_quota, rng)
+    remaining = states_per_game - len(chosen)
+    if remaining > 0:
+        chosen.extend(_stratified_sample(normal_cands, remaining, rng))
+    if len(chosen) < states_per_game:
+        chosen_turns = {s["turn"] for s in chosen}
+        leftovers = [s for s in focus_cands if s["turn"] not in chosen_turns]
+        chosen.extend(_stratified_sample(leftovers, states_per_game - len(chosen), rng))
+    chosen.sort(key=lambda s: s["turn"])
     return chosen
 
 
@@ -533,12 +596,12 @@ def _state_path(out_dir, state_id):
     return os.path.join(out_dir, "states", f"{state_id}.json")
 
 
-def _compile_jsonl(out_dir):
+def _compile_jsonl(out_dir, output_jsonl="round0_states.jsonl"):
     states_dir = os.path.join(out_dir, "states")
     if not os.path.isdir(states_dir):
         return 0
     files = sorted(f for f in os.listdir(states_dir) if f.endswith(".json"))
-    out_jsonl = os.path.join(out_dir, "round0_states.jsonl")
+    out_jsonl = os.path.join(out_dir, output_jsonl)
     tmp = out_jsonl + ".tmp"
     count = 0
     with open(tmp, "w") as out_f:
@@ -571,14 +634,15 @@ def dry_run_summary(cfg, out_dir, limit_games=None):
     branches_total = est_states * 2 * cfg["k"]
     # Rough token estimate: ~10k/base game, ~550/think branch, ~40/skip branch
     est_mtok = (len(left_traj) * 10000 + max(0, est_states - done_states) * cfg["k"] * 590) / 1e6
-    print(f"Round 0 config: model={cfg['model']} prompt={cfg['prompt']} base_mode={cfg['base_mode']} "
-          f"rollout_mode={cfg['rollout_mode']} keep={cfg['keep']}")
+    print(f"Counterfactual config: model={cfg['model']} prompt={cfg['prompt']} base_mode={cfg['base_mode']} "
+          f"rollout_mode={cfg['rollout_mode']} keep={cfg['keep']} sampling={cfg['sampling_strategy']}"
+          + (f" lora={cfg['lora_path']}" if cfg.get("lora_path") else ""))
     print(f"Games: {cfg['game']} levels={cfg['levels']} seeds={cfg['seeds'][0]}..{cfg['seeds'][-1]} "
           f"({len(pairs)} games total)")
     print(f"Phase 1 (base trajectories): {len(done_traj)} done, {len(left_traj)} left")
     print(f"Phase 2 (counterfactuals):   {done_states} states saved, ~{est_states} target "
           f"(K={cfg['k']} x 2 arms x H={cfg['horizon']} => ~{branches_total} branches)")
-    print(f"Output folder: {out_dir} (~{est_mtok:.2f} M generated tokens remaining)")
+    print(f"Output folder: {out_dir} -> {cfg['output_jsonl']} (~{est_mtok:.2f} M generated tokens remaining)")
 
 
 def run_round0(cfg, out_dir, phase="all", limit_games=None, n_parallel="auto",
@@ -597,12 +661,15 @@ def run_round0(cfg, out_dir, phase="all", limit_games=None, n_parallel="auto",
     # Check if we even need to load the engine before Phase 2 state selection
     engine = None
     profile, settings = model_settings(cfg["model"])
+    engine_kwargs = dict(settings)
+    if cfg.get("lora_path"):
+        engine_kwargs["lora_path"] = cfg["lora_path"]
 
     def _ensure_engine():
         nonlocal engine
         if engine is None:
             engine = engine_mod.Engine(cfg["model"], gpu_memory_utilization=gpu_memory_utilization,
-                                       seed=cfg["seed"], **settings)
+                                       seed=cfg["seed"], **engine_kwargs)
         return engine
 
     try:
@@ -661,6 +728,8 @@ def run_round0(cfg, out_dir, phase="all", limit_games=None, n_parallel="auto",
 
         # ---------------- Phase 2: Select states & run counterfactual branches ----------------
         selected_states = []
+        prefix = str(cfg.get("state_id_prefix") or "")
+        output_jsonl = str(cfg.get("output_jsonl") or "round0_states.jsonl")
         for level, seed in pairs:
             tpath = _traj_path(out_dir, level, seed)
             if not os.path.exists(tpath):
@@ -668,17 +737,23 @@ def run_round0(cfg, out_dir, phase="all", limit_games=None, n_parallel="auto",
             with open(tpath) as f:
                 traj = json.load(f)
             rng = random.Random(f"round0-select|{level}|{seed}|{cfg['states_per_game']}|{cfg['seed']}")
-            chosen = select_branch_turns(traj["snapshots"], cfg["states_per_game"], rng)
+            chosen = select_branch_turns(
+                traj["snapshots"],
+                cfg["states_per_game"],
+                rng,
+                strategy=cfg["sampling_strategy"],
+                focus_fraction=cfg["dagger_focus_fraction"],
+            )
             for snap in chosen:
-                state_id = f"level{level}-seed{seed}-t{snap['turn']}"
+                state_id = f"{prefix}level{level}-seed{seed}-t{snap['turn']}"
                 if os.path.exists(_state_path(out_dir, state_id)):
                     continue
                 selected_states.append((state_id, level, seed, traj, snap))
 
         if not selected_states:
-            n_compiled = _compile_jsonl(out_dir)
+            n_compiled = _compile_jsonl(out_dir, output_jsonl=output_jsonl)
             if verbose:
-                print(f"[Phase 2] All states already complete ({n_compiled} states in round0_states.jsonl)")
+                print(f"[Phase 2] All states already complete ({n_compiled} states in {output_jsonl})")
             return out_dir
 
         eng = _ensure_engine()
@@ -776,10 +851,10 @@ def run_round0(cfg, out_dir, phase="all", limit_games=None, n_parallel="auto",
             group=lambda key: key[1],  # "think" vs "skip" KV occupancy groups
             play_function=play_counterfactual_branch,
         )
-        n_compiled = _compile_jsonl(out_dir)
+        n_compiled = _compile_jsonl(out_dir, output_jsonl=output_jsonl)
         if verbose:
             print(f"[Phase 2] Done in {(time.perf_counter() - t0) / 60:.1f} min -> "
-                  f"{n_compiled} total states in {os.path.join(out_dir, 'round0_states.jsonl')}")
+                  f"{n_compiled} total states in {os.path.join(out_dir, output_jsonl)}")
         return out_dir
     finally:
         if engine is not None:
@@ -793,9 +868,11 @@ def main():
     parser.add_argument("--out", default="results_round0", help="output directory (resumable)")
     parser.add_argument("--model", help="override model name")
     parser.add_argument("--prompt", help="override prompt (e.g. CoT+strictnothink)")
-    parser.add_argument("--base-mode", help="override base collection mode (e.g. lgrand25, lr4)")
+    parser.add_argument("--base-mode", help="override base collection mode (e.g. lgrand25, lr4, lglora50)")
     parser.add_argument("--rollout-mode", help="override continuation mode (e.g. 0, lgrand25)")
     parser.add_argument("--keep", choices=["none", "last", "previous", "all"], help="override kept reasoning policy")
+    parser.add_argument("--lora-path", help="optional PEFT LoRA adapter folder for on-policy base_mode (e.g. lglora50)")
+    parser.add_argument("--sampling-strategy", choices=["uniform", "dagger"], help="state selection strategy")
     parser.add_argument("--levels", help="comma-separated levels (e.g. 2,4,6,8)")
     parser.add_argument("--seeds", help="seed range or comma list (e.g. 1-10)")
     parser.add_argument("--states-per-game", type=int, help="states sampled per base trajectory")
@@ -816,6 +893,8 @@ def main():
         base_mode=args.base_mode,
         rollout_mode=args.rollout_mode,
         keep=args.keep,
+        lora_path=args.lora_path,
+        sampling_strategy=args.sampling_strategy,
         levels=args.levels,
         seeds=args.seeds,
         states_per_game=args.states_per_game,

@@ -3,17 +3,21 @@
 Keeping prompt formatting and YES/NO scoring in one module guarantees zero train/inference skew
 between PyTorch QLoRA training (`train_gate_lora.py`) and vLLM LoRA inference (`engine.py` + `gate.py`).
 """
+import json
 import math
+import os
 import re
 from collections import defaultdict
 
 import numpy as np
 
-from gate import Gate
+from gate import Gate, STUCK_MAX_DISTINCT
 
 DEFAULT_YES_TOKEN = "YES"
 DEFAULT_NO_TOKEN = "NO"
 DEFAULT_MAX_PROMPT_CHARS = 14000
+DEFAULT_PROMPT_VERSION = "v1"
+GATE_META_FILENAME = "gate_lora_meta.json"
 
 # Generic goal/instruction patterns (e.g. TextWorld cookbook recipe) pinned during long-context compression
 # so late-game turns (>14k chars) never lose the recipe/objective from the gate's view.
@@ -26,6 +30,65 @@ GATE_SUFFIX_TEMPLATE = (
     "improve your next moves, or if you should act directly without thinking.\n"
     "Answer with a single word: YES or NO."
 )
+
+# Round 2 (v2) suffix: eliminates Round 1's two OOD shortcuts ("never" / "Kept reasoning: no" and unbounded
+# large `since` integers) by bucketing effective turns-since-think into 0-2 / 3-5 / 6+ and adding a generic
+# 4-turn command-repetition indicator.
+GATE_SUFFIX_TEMPLATE_V2 = (
+    "\n\n[THINKING GATE]\n"
+    "Turn: {turn} | Turns since last think: {since_bucket} | Repeating recent commands: {repeating}\n"
+    "Decide whether generating a full step-by-step reasoning trace before acting now will meaningfully "
+    "improve your next moves, or if you should act directly without thinking.\n"
+    "Answer with a single word: YES or NO."
+)
+
+
+def since_think_bucket(turn, since_last_think):
+    """Maps (turn, since_last_think) to a bounded bucket ('0-2', '3-5', '6+').
+    When the agent has not thought yet (`since_last_think is None`), uses `turn` itself so late turns without
+    any thinking fall into '6+' rather than an OOD 'never' token."""
+    eff = int(turn) if since_last_think is None else int(since_last_think)
+    if eff <= 2:
+        return "0-2"
+    if eff <= 5:
+        return "3-5"
+    return "6+"
+
+
+def is_repeating_commands(commands, window=4):
+    """True when the last `window` normalized commands contain at most STUCK_MAX_DISTINCT distinct commands.
+    Matches counterfactual._is_stuck() and gate.StuckTrigger identically."""
+    if not commands or len(commands) < window:
+        return False
+    tail = [" ".join(str(c).lower().split()) for c in commands[-window:]]
+    return len(set(tail)) <= STUCK_MAX_DISTINCT
+
+
+def load_gate_meta(adapter_dir):
+    """Loads `gate_lora_meta.json` from a LoRA adapter directory (empty dict if absent, e.g. Round 1)."""
+    if not adapter_dir:
+        return {}
+    meta_path = os.path.join(adapter_dir, GATE_META_FILENAME)
+    if not os.path.isfile(meta_path):
+        return {}
+    with open(meta_path) as f:
+        return json.load(f)
+
+
+def save_gate_meta(adapter_dir, *, prompt_version=DEFAULT_PROMPT_VERSION,
+                   max_prompt_chars=DEFAULT_MAX_PROMPT_CHARS,
+                   yes_token=DEFAULT_YES_TOKEN, no_token=DEFAULT_NO_TOKEN):
+    """Writes `gate_lora_meta.json` inside a saved adapter directory so inference matches training automatically."""
+    os.makedirs(adapter_dir, exist_ok=True)
+    meta = dict(
+        prompt_version=str(prompt_version),
+        max_prompt_chars=int(max_prompt_chars) if max_prompt_chars is not None else None,
+        yes_token=str(yes_token),
+        no_token=str(no_token),
+    )
+    with open(os.path.join(adapter_dir, GATE_META_FILENAME), "w") as f:
+        json.dump(meta, f, indent=2)
+    return meta
 
 
 def resolve_yes_no_ids(tokenizer, yes_token=DEFAULT_YES_TOKEN, no_token=DEFAULT_NO_TOKEN):
@@ -102,11 +165,27 @@ def build_gate_prompt(
     last_reasoning_idx=None,
     max_prompt_chars=DEFAULT_MAX_PROMPT_CHARS,
     nothink_prefill=None,
+    prompt_version=DEFAULT_PROMPT_VERSION,
+    stuck=False,
 ):
-    """Builds the exact single-token YES/NO gate prompt used identically during training and live inference."""
-    since_str = "never" if since_last_think is None else str(int(since_last_think))
-    has_kept_str = "yes" if has_kept_reasoning else "no"
-    suffix = GATE_SUFFIX_TEMPLATE.format(turn=int(turn), since=since_str, has_kept=has_kept_str)
+    """Builds the exact single-token YES/NO gate prompt used identically during training and live inference.
+
+    prompt_version:
+      - "v1": Round 1 status line (`Turn | Turns since last think | Kept reasoning in context`)
+      - "v2": Round 2 DAgger status line (`Turn | Turns since last think: 0-2/3-5/6+ | Repeating recent commands: yes/no`)
+    """
+    if prompt_version == "v1":
+        since_str = "never" if since_last_think is None else str(int(since_last_think))
+        has_kept_str = "yes" if has_kept_reasoning else "no"
+        suffix = GATE_SUFFIX_TEMPLATE.format(turn=int(turn), since=since_str, has_kept=has_kept_str)
+    elif prompt_version == "v2":
+        suffix = GATE_SUFFIX_TEMPLATE_V2.format(
+            turn=int(turn),
+            since_bucket=since_think_bucket(turn, since_last_think),
+            repeating="yes" if stuck else "no",
+        )
+    else:
+        raise ValueError(f"unknown gate prompt_version {prompt_version!r}: expected 'v1' or 'v2'")
     if nothink_prefill is None:
         nothink_prefill = profile.nothink_prefill or "<think>\n\n</think>\n\n"
     query_piece = profile.user(obs + suffix, think=False) + profile.assistant_start + nothink_prefill
@@ -119,9 +198,18 @@ def build_gate_prompt(
     return history + query_piece
 
 
-def build_gate_prompt_from_record(record, profile, max_prompt_chars=DEFAULT_MAX_PROMPT_CHARS):
-    """Convenience wrapper building the exact gate prompt from a Round 0 JSONL state record."""
+def build_gate_prompt_from_record(
+    record,
+    profile,
+    max_prompt_chars=DEFAULT_MAX_PROMPT_CHARS,
+    prompt_version=DEFAULT_PROMPT_VERSION,
+):
+    """Convenience wrapper building the exact gate prompt from a Round 0 / Round 2 JSONL state record."""
     nothink_prefill = profile.nothink_prefill or "<think>\n\n</think>\n\n"
+    if "stuck" in record:
+        stuck = bool(record["stuck"])
+    else:
+        stuck = is_repeating_commands(record.get("history_commands") or [])
     return build_gate_prompt(
         pieces=record["pieces"],
         obs=record["obs"],
@@ -132,6 +220,8 @@ def build_gate_prompt_from_record(record, profile, max_prompt_chars=DEFAULT_MAX_
         last_reasoning_idx=record.get("last_reasoning"),
         max_prompt_chars=max_prompt_chars,
         nothink_prefill=nothink_prefill,
+        prompt_version=prompt_version,
+        stuck=stuck,
     )
 
 
@@ -392,27 +482,37 @@ class LoraGate(Gate):
     """
     name = "lora"
 
-    def __init__(self, threshold_percent=50, max_prompt_chars=DEFAULT_MAX_PROMPT_CHARS, use_lora=True):
+    def __init__(self, threshold_percent=50, max_prompt_chars=DEFAULT_MAX_PROMPT_CHARS,
+                 use_lora=True, prompt_version=None):
         super().__init__()
         self.threshold_percent = int(threshold_percent)
         self.threshold = self.threshold_percent / 100.0
         self.max_prompt_chars = max_prompt_chars
         self.use_lora = bool(use_lora)
+        self.prompt_version = prompt_version  # None -> auto from generate.lora_meta (defaults to "v1")
         self._yes_no_ids = None
         self.reset()
 
     def reset(self):
         self.turn = 0
         self.last_think_turn = None
+        self.recent_commands = []
 
-    def _ids(self, tokenizer):
+    def _ids(self, tokenizer, yes_token=DEFAULT_YES_TOKEN, no_token=DEFAULT_NO_TOKEN):
         if self._yes_no_ids is None:
-            self._yes_no_ids = resolve_yes_no_ids(tokenizer)
+            self._yes_no_ids = resolve_yes_no_ids(tokenizer, yes_token=yes_token, no_token=no_token)
         return self._yes_no_ids
 
     def decide(self, agent, obs):
+        meta = getattr(agent.generate, "lora_meta", None) or {}
+        prompt_version = self.prompt_version or meta.get("prompt_version", DEFAULT_PROMPT_VERSION)
+        max_prompt_chars = meta.get("max_prompt_chars", self.max_prompt_chars)
+        yes_token = meta.get("yes_token", DEFAULT_YES_TOKEN)
+        no_token = meta.get("no_token", DEFAULT_NO_TOKEN)
+
         since = (self.turn - self.last_think_turn) if self.last_think_turn is not None else None
         has_kept = agent.last_reasoning is not None and bool(agent.pieces[agent.last_reasoning])
+        stuck = is_repeating_commands(self.recent_commands, window=4)
         prompt = build_gate_prompt(
             pieces=agent.pieces,
             obs=obs,
@@ -421,10 +521,12 @@ class LoraGate(Gate):
             since_last_think=since,
             has_kept_reasoning=has_kept,
             last_reasoning_idx=agent.last_reasoning,
-            max_prompt_chars=self.max_prompt_chars,
+            max_prompt_chars=max_prompt_chars,
             nothink_prefill=agent._nothink_prefill() or "<think>\n\n</think>\n\n",
+            prompt_version=prompt_version,
+            stuck=stuck,
         )
-        yes_id, no_id = self._ids(agent.tokenizer)
+        yes_id, no_id = self._ids(agent.tokenizer, yes_token=yes_token, no_token=no_token)
         prompt_ids = agent.tokenizer.encode(prompt, add_special_tokens=False)
 
         score_fn = getattr(agent.generate, "score_tokens", None)
@@ -464,10 +566,12 @@ class LoraGate(Gate):
             margin=round(float(margin), 4),
             threshold=self.threshold,
             source=source,
+            prompt_version=prompt_version,
             gate_tokens=len(output_ids),
-            reason=f"lora p={prob_yes:.3f} {'>=' if think else '<'} {self.threshold:.2f} ({source})",
+            reason=f"lora({prompt_version}) p={prob_yes:.3f} {'>=' if think else '<'} {self.threshold:.2f} ({source})",
         )
 
     def after(self, agent, command):
+        self.recent_commands = (self.recent_commands + [" ".join(str(command).lower().split())])[-4:]
         self.turn += 1
         return None
