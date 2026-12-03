@@ -1,0 +1,47 @@
+# Round 2.5 — Hindsight Counterfactual Backtracking (Cooking, Qwen3-8B-FP8)
+#
+# Fixes the short-horizon (H=5) myopia discovered in Round 2 (see ROUND2_SUMMARY.md):
+# - Plays training games (levels 2, 4, 6, 8; seeds 1-20 = 80 games, held-out eval levels
+#   1, 3, 5, 7, 9 untouched) in KV-cache-hot waves of 10 using Round 2's best operating point
+#   (`lglora35` + `results_round2/gate_lora_r2/best_adapter`).
+# - Targets games that loop-stop OR stall at 0 score (`target_mode: loop_and_stall`).
+# - Round 0 probes `t_loop_start` (entry into the loop, not step T-1) with K=2 parallel
+#   full-episode continuations under `lglora35`. Most wandering loops resolve in 1 round!
+# - Only if `t_loop_start` fails to rescue does batched binary search probe `[0, t_loop_start-1]`
+#   to find the latest rescuing turn `t*`.
+# - Strictly drops too-late FAIL probes and unrescuable games (zero poisoned NO labels).
+#
+# Fast pilot (~5-8 min): pass `--out results_round25_pilot --max-backtrack-games 8`
+
+model: Qwen/Qwen3-8B-FP8
+prompt: CoT+strictnothink
+base_mode: lglora35
+continuation_mode: lglora35
+keep: previous
+lora_path: results_round2/gate_lora_r2/best_adapter
+
+game: cooking
+levels: [2, 4, 6, 8]
+seeds: 1-20
+max_steps: 100
+loop_window: 20
+loop_max_distinct: 2
+
+wave_size: 10
+target_mode: loop_and_stall
+k: 2
+min_rescue_gain: 0.15
+max_search_rounds: 5
+
+# Optional symmetric THINK->SKIP pruning on high-scoring games (enable via --prune-wins if desired)
+prune_wins: false
+prune_min_norm: 0.75
+prune_turns_per_game: 2
+prune_max_drop: 0.02
+
+output_jsonl: round25_states.jsonl
+state_id_prefix: "r25-"
+win_bonus: 0.25
+death_penalty: 0.50
+thought_preview_chars: 500
+seed: 48

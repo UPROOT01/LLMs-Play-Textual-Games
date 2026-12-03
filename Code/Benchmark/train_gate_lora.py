@@ -56,6 +56,7 @@ DEFAULTS = dict(
     clip_weight=0.25,
     tie_weight=0.01,
     anchor_ce_weight=0.05,
+    source_weights={},
     val_seeds=[9, 10],
     lora_r=16,
     lora_alpha=32,
@@ -85,7 +86,7 @@ def load_train_config(path):
 
 def _resolve_jsonl_path(path):
     if os.path.isdir(path):
-        for candidate in ("round0_states.jsonl", "round2_states.jsonl", "states.jsonl"):
+        for candidate in ("round0_states.jsonl", "round2_states.jsonl", "round25_states.jsonl", "states.jsonl"):
             p = os.path.join(path, candidate)
             if os.path.isfile(p):
                 return p
@@ -141,9 +142,13 @@ def prepare_examples(records, cfg, tokenizer):
         tie_weight=cfg["tie_weight"],
     )
     max_seq = int(cfg["max_seq_tokens"])
+    src_weights = dict(cfg.get("source_weights") or {})
     examples = []
     truncated = 0
     for rec, tgt in zip(records, targets):
+        src = rec.get("_source", "data")
+        if src in src_weights:
+            tgt = dict(tgt, weight=float(tgt["weight"]) * float(src_weights[src]))
         prompt = build_gate_prompt_from_record(
             rec,
             profile,
@@ -156,7 +161,7 @@ def prepare_examples(records, cfg, tokenizer):
             head = min(160, max_seq // 8)
             ids = ids[:head] + ids[-(max_seq - head):]
             truncated += 1
-        examples.append(dict(input_ids=ids, n_tokens=len(ids), target=tgt, source=rec.get("_source", "data")))
+        examples.append(dict(input_ids=ids, n_tokens=len(ids), target=tgt, source=src))
     return examples, truncated
 
 

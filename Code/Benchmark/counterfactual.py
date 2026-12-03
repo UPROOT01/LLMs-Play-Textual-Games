@@ -215,6 +215,8 @@ class FirstTurnOverrideGate(Gate):
     def decide(self, agent, obs):
         if self.step_index == 0:
             self.step_index += 1
+            if self.first_think and hasattr(self.continuation, "last_think_turn") and hasattr(self.continuation, "turn"):
+                self.continuation.last_think_turn = self.continuation.turn
             return dict(think=self.first_think, fast=None,
                         reason=f"counterfactual_arm={'think' if self.first_think else 'skip'}")
         self.step_index += 1
@@ -225,7 +227,7 @@ class FirstTurnOverrideGate(Gate):
 
 
 def _make_continuation_gate(rollout_mode, rng, snapshot):
-    """Builds the continuation gate for turns t+1..t+H-1, warmed up with pre-branch state."""
+    """Builds the continuation gate for turns t+1.., warmed up with pre-branch state."""
     if rollout_mode == "0":
         return _NeverThinkGate()
     settings = parse_mode(rollout_mode)
@@ -236,10 +238,17 @@ def _make_continuation_gate(rollout_mode, rng, snapshot):
         base = getattr(g, "base", g)
         if hasattr(base, "played"):
             base.played = len(history) > 0
+        if hasattr(base, "turn"):
+            base.turn = int(snapshot["turn"])
+        if hasattr(base, "last_think_turn"):
+            since = snapshot.get("since_last_think")
+            base.last_think_turn = (int(snapshot["turn"]) - int(since)) if since is not None else None
+        if hasattr(base, "recent_commands"):
+            base.recent_commands = [" ".join(str(c).lower().split()) for c in history[-4:]]
         if hasattr(g, "quiet"):
             g.quiet = int(snapshot["counter"])
         if hasattr(g, "commands") and hasattr(g, "n"):
-            g.commands = [" ".join(c.lower().split()) for c in history[-g.n:]]
+            g.commands = [" ".join(str(c).lower().split()) for c in history[-g.n:]]
         return g
     cg = _ClockGate(settings["selfeval_turns"], settings["random_turns"], rng)
     cg.counter = int(snapshot["counter"])

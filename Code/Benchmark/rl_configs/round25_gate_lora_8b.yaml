@@ -1,0 +1,51 @@
+# Round 2.5 — Gate-LoRA v2 Retraining with Hindsight Backtracking Rescues (Cooking, Qwen3-8B)
+#
+# Trains Gate-LoRA v2 on the combined dataset:
+#   Round 0 (H=5 off-policy lgrand25, 399 states)
+# + Round 2 (H=5 on-policy DAgger lglora50, 388 states)
+# + Round 2.5 (full-episode hindsight backtracking rescues on looped/stalled games)
+#
+# `source_weights.round25_states: 1.5` gives the sparse full-episode loop rescues slightly
+# higher leverage against the ~130 myopic H=5 pre-cookbook NO labels, while keeping all
+# Round 0 + Round 2 negative examples intact so the gate stays selective and token-efficient.
+# Validation remains strictly game-grouped on seeds 9-10 across all sources (zero leakage).
+
+base_model: Qwen/Qwen3-8B
+profile: qwen3
+load_in_4bit: true
+bf16: true
+
+prompt_version: v2
+max_prompt_chars: 14000
+max_seq_tokens: 4608
+yes_token: "YES"
+no_token: "NO"
+
+win_bonus: 0.10
+death_penalty: 0.20
+token_penalty: 0.015
+clip_weight: 0.25
+tie_weight: 0.01
+anchor_ce_weight: 0.05
+
+source_weights:
+  round25_states: 1.5
+
+val_seeds: [9, 10]
+
+lora_r: 16
+lora_alpha: 32
+lora_dropout: 0.05
+target_modules:
+  - q_proj
+  - k_proj
+  - v_proj
+  - o_proj
+
+epochs: 4
+grad_accum_steps: 8
+learning_rate: 1.0e-4
+weight_decay: 0.01
+warmup_ratio: 0.10
+max_grad_norm: 1.0
+seed: 48

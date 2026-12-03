@@ -1,0 +1,2324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Learning When to Think — Counterfactual Gate-LoRA (27 Nov – 3 Dec 2026)</title>
+<style>
+  :root {
+    --bg-stage: #0d1117;
+    --bg-slide: #f8fafc;
+    --surface: #ffffff;
+    --surface-soft: #f1f5f9;
+    --ink: #0f172a;
+    --ink-2: #334155;
+    --muted: #64748b;
+    --border: #e2e8f0;
+    --border-strong: #cbd5e1;
+
+    --cobalt: #2563eb;
+    --cobalt-soft: #eff6ff;
+    --emerald: #059669;
+    --emerald-soft: #ecfdf5;
+    --amber: #d97706;
+    --amber-soft: #fffbeb;
+    --crimson: #dc2626;
+    --crimson-soft: #fef2f2;
+    --violet: #7c3aed;
+    --violet-soft: #f5f3ff;
+    --slate-dark: #1e293b;
+
+    --font-sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    --font-mono: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --radius: 12px;
+    --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+    --shadow-md: 0 6px 20px rgba(15, 23, 42, 0.07);
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    height: 100%;
+    background: var(--bg-slide);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+
+  /* Stage & Slide Shell — true edge-to-edge full viewport */
+  .stage {
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+    padding: 0;
+    overflow: hidden;
+  }
+
+  .slide {
+    display: none;
+    position: relative;
+    width: 100vw;
+    height: 100vh;
+    background: var(--bg-slide);
+    border-radius: 0;
+    box-shadow: none;
+    overflow: hidden;
+    flex-direction: column;
+  }
+  .slide.active {
+    display: flex;
+    animation: slideFade 0.2s ease-out;
+  }
+  @keyframes slideFade {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+
+  /* Header Bar */
+  .slide-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 16px clamp(28px, 4.2vw, 72px) 13px;
+    border-bottom: 1px solid var(--border);
+    background: var(--surface);
+    flex-shrink: 0;
+  }
+  .section-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.09em;
+    color: var(--cobalt);
+    background: var(--cobalt-soft);
+    padding: 5px 13px;
+    border-radius: 999px;
+  }
+  .section-pill.emerald { color: var(--emerald); background: var(--emerald-soft); }
+  .section-pill.crimson { color: var(--crimson); background: var(--crimson-soft); }
+  .section-pill.amber { color: var(--amber); background: var(--amber-soft); }
+  .section-pill.violet { color: var(--violet); background: var(--violet-soft); }
+  .slide-meta {
+    font-size: 13px;
+    color: var(--muted);
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Scrollable Body */
+  .slide-body {
+    flex: 1;
+    overflow-y: auto;
+    padding: clamp(20px, 2.4vh, 34px) clamp(28px, 4.2vw, 72px) clamp(20px, 2.4vh, 32px);
+    display: flex;
+    flex-direction: column;
+    justify-content: space-evenly;
+    gap: clamp(14px, 1.8vh, 22px);
+  }
+  .slide-body::-webkit-scrollbar { width: 6px; }
+  .slide-body::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 99px; }
+
+  .slide-title {
+    margin: 0;
+    font-size: clamp(24px, 2.35vw, 38px);
+    font-weight: 800;
+    letter-spacing: -0.025em;
+    line-height: 1.14;
+    color: var(--ink);
+  }
+  .slide-subtitle {
+    margin: 6px 0 0;
+    font-size: clamp(14px, 1.15vw, 18px);
+    color: var(--ink-2);
+    line-height: 1.45;
+  }
+
+  /* Dark Hero Slide */
+  .slide.hero {
+    background: radial-gradient(circle at 82% 18%, rgba(37, 99, 235, 0.28), transparent 46%),
+                radial-gradient(circle at 14% 85%, rgba(5, 150, 105, 0.22), transparent 44%),
+                linear-gradient(135deg, #0b1120 0%, #111c36 55%, #172554 100%);
+    color: #f8fafc;
+  }
+  .slide.hero .slide-body {
+    justify-content: center;
+    padding: clamp(40px, 6vh, 80px) clamp(36px, 6vw, 110px);
+    gap: clamp(20px, 2.8vh, 32px);
+  }
+  .slide.hero strong { color: #ffffff; font-weight: 700; }
+  .slide.hero code {
+    background: rgba(148, 163, 184, 0.22);
+    color: #f1f5f9;
+    border: 1px solid rgba(148, 163, 184, 0.25);
+  }
+  .hero-kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: #93c5fd;
+    background: rgba(59, 130, 246, 0.16);
+    border: 1px solid rgba(147, 197, 253, 0.28);
+    padding: 6px 14px;
+    border-radius: 999px;
+    width: fit-content;
+  }
+  .hero h1 {
+    margin: 0;
+    font-size: clamp(32px, 3.6vw, 48px);
+    font-weight: 800;
+    line-height: 1.08;
+    letter-spacing: -0.03em;
+    color: #ffffff;
+    max-width: 920px;
+  }
+  .hero h1 span {
+    background: linear-gradient(90deg, #60a5fa, #34d399);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+  }
+  .hero-lead {
+    margin: 0;
+    font-size: clamp(15px, 1.35vw, 18.5px);
+    line-height: 1.5;
+    color: #cbd5e1;
+    max-width: 840px;
+  }
+  .hero-kpis {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 14px;
+    margin-top: 8px;
+  }
+  .hero-kpi {
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.13);
+    border-radius: 12px;
+    padding: 16px 18px;
+    backdrop-filter: blur(8px);
+  }
+  .hero-kpi .val {
+    font-size: clamp(24px, 2.4vw, 32px);
+    font-weight: 800;
+    color: #ffffff;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.1;
+  }
+  .hero-kpi .val.green { color: #34d399; }
+  .hero-kpi .val.blue { color: #60a5fa; }
+  .hero-kpi .val.amber { color: #fbbf24; }
+  .hero-kpi .lbl {
+    margin-top: 6px;
+    font-size: 12.5px;
+    color: #cbd5e1;
+    line-height: 1.35;
+  }
+  .hero-foot {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 18px;
+    margin-top: 6px;
+    font-size: 13px;
+    color: #94a3b8;
+    font-family: var(--font-mono);
+  }
+
+  /* Grids & Cards */
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: stretch; }
+  .grid-2-wide-l { display: grid; grid-template-columns: 1.28fr 1fr; gap: 16px; align-items: stretch; }
+  .grid-2-wide-r { display: grid; grid-template-columns: 1fr 1.28fr; gap: 16px; align-items: stretch; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; align-items: stretch; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; align-items: stretch; }
+
+  .card {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 15px 18px;
+    box-shadow: var(--shadow-sm);
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .card.soft { background: var(--surface-soft); }
+  .card.cobalt { border-left: 4px solid var(--cobalt); }
+  .card.emerald { border-left: 4px solid var(--emerald); }
+  .card.crimson { border-left: 4px solid var(--crimson); }
+  .card.amber { border-left: 4px solid var(--amber); }
+  .card.violet { border-left: 4px solid var(--violet); }
+
+  .card h3 {
+    margin: 0;
+    font-size: 12px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--muted);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .card h4 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+  .card p, .card li {
+    margin: 0;
+    font-size: 13.5px;
+    line-height: 1.48;
+    color: var(--ink-2);
+  }
+  .card ul, .card ol {
+    margin: 2px 0 0;
+    padding-left: 18px;
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+  }
+  strong { color: var(--ink); }
+
+  /* Proactive Defense / Q&A Box */
+  .qa-box {
+    background: linear-gradient(135deg, #f8fafc 0%, #eff6ff 100%);
+    border: 1px solid #bfdbfe;
+    border-left: 4px solid var(--cobalt);
+    border-radius: var(--radius);
+    padding: 13px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .qa-box.amber {
+    background: linear-gradient(135deg, #fffbeb 0%, #fef3c7 50%, #fffbeb 100%);
+    border-color: #fde68a;
+    border-left-color: var(--amber);
+  }
+  .qa-box.emerald {
+    background: linear-gradient(135deg, #ecfdf5 0%, #f0fdf4 100%);
+    border-color: #a7f3d0;
+    border-left-color: var(--emerald);
+  }
+  .qa-box.crimson {
+    background: linear-gradient(135deg, #fef2f2 0%, #fff1f2 100%);
+    border-color: #fecaca;
+    border-left-color: var(--crimson);
+  }
+  .qa-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 800;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    color: var(--cobalt);
+  }
+  .qa-box.amber .qa-tag { color: var(--amber); }
+  .qa-box.emerald .qa-tag { color: var(--emerald); }
+  .qa-box.crimson .qa-tag { color: var(--crimson); }
+  .qa-q {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--ink);
+  }
+  .qa-a {
+    font-size: 13px;
+    line-height: 1.46;
+    color: var(--ink-2);
+  }
+
+  /* Stat Strip */
+  .stat-strip {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+  }
+  .stat-tile {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 11px 14px;
+  }
+  .stat-tile .k { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+  .stat-tile .v { font-size: 22px; font-weight: 800; color: var(--ink); margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .stat-tile .v.green { color: var(--emerald); }
+  .stat-tile .v.blue { color: var(--cobalt); }
+  .stat-tile .v.red { color: var(--crimson); }
+  .stat-tile .v.amber { color: var(--amber); }
+  .stat-tile .s { font-size: 12px; color: var(--muted); margin-top: 2px; line-height: 1.3; }
+
+  /* Code & Equations */
+  code {
+    font-family: var(--font-mono);
+    font-size: 0.88em;
+    background: #eef2f7;
+    color: #0f172a;
+    padding: 1px 5px;
+    border-radius: 5px;
+  }
+  .code-block {
+    font-family: var(--font-mono);
+    font-size: 12px;
+    line-height: 1.5;
+    background: #0f172a;
+    color: #e2e8f0;
+    padding: 12px 15px;
+    border-radius: 10px;
+    overflow-x: auto;
+    white-space: pre;
+  }
+  .code-block .hl-g { color: #34d399; font-weight: 700; }
+  .code-block .hl-r { color: #f87171; font-weight: 700; }
+  .code-block .hl-b { color: #60a5fa; font-weight: 700; }
+  .code-block .hl-a { color: #fbbf24; font-weight: 700; }
+  .code-block .hl-m { color: #94a3b8; }
+
+  .eq {
+    font-family: var(--font-mono);
+    font-size: 13px;
+    background: #f8fafc;
+    border: 1px solid var(--border-strong);
+    border-radius: 9px;
+    padding: 9px 14px;
+    color: var(--ink);
+    text-align: center;
+  }
+
+  /* Tables */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12.6px;
+    font-variant-numeric: tabular-nums;
+  }
+  th, td {
+    padding: 6px 8px;
+    border-bottom: 1px solid var(--border);
+    text-align: left;
+  }
+  th {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--muted);
+    background: #f8fafc;
+  }
+  th.num, td.num { text-align: right; }
+  tr.hl-blue td { background: #eff6ff; font-weight: 700; }
+  tr.hl-green td { background: #ecfdf5; font-weight: 700; }
+  tr.hl-red td { background: #fef2f2; }
+  tr.hl-amber td { background: #fffbeb; font-weight: 600; }
+  .pos { color: var(--emerald); font-weight: 700; }
+  .neg { color: var(--crimson); font-weight: 700; }
+  .neu { color: var(--muted); }
+
+  /* Tags / Badges */
+  .badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 11px;
+    font-weight: 700;
+    vertical-align: middle;
+  }
+  .badge.blue { background: var(--cobalt-soft); color: var(--cobalt); }
+  .badge.green { background: var(--emerald-soft); color: var(--emerald); }
+  .badge.red { background: var(--crimson-soft); color: var(--crimson); }
+  .badge.amber { background: var(--amber-soft); color: var(--amber); }
+  .badge.violet { background: var(--violet-soft); color: var(--violet); }
+  .badge.gray { background: #e2e8f0; color: #334155; }
+
+  /* Pipeline Flow */
+  .pipeline {
+    display: flex;
+    align-items: stretch;
+    gap: 8px;
+  }
+  .pipe-step {
+    flex: 1;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 11px 13px;
+    position: relative;
+  }
+  .pipe-step .num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: var(--cobalt);
+    color: #fff;
+    font-size: 11px;
+    font-weight: 800;
+    margin-bottom: 5px;
+  }
+  .pipe-step.emerald .num { background: var(--emerald); }
+  .pipe-step.amber .num { background: var(--amber); }
+  .pipe-step.violet .num { background: var(--violet); }
+  .pipe-step.crimson .num { background: var(--crimson); }
+  .pipe-step b { display: block; font-size: 13px; margin-bottom: 3px; color: var(--ink); }
+  .pipe-step p { font-size: 12px; color: var(--ink-2); margin: 0; line-height: 1.4; }
+  .pipe-arrow { align-self: center; font-size: 18px; color: var(--muted); font-weight: 700; }
+
+  /* SVG Containers */
+  .chart-wrap {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    position: relative;
+  }
+  .chart-wrap svg {
+    width: 100%;
+    height: auto;
+    max-height: 46vh;
+    display: block;
+  }
+  .chart-caption {
+    font-size: 12px;
+    color: var(--muted);
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  /* Interactive Tooltip for Pareto SVG */
+  .svg-tooltip {
+    position: absolute;
+    pointer-events: none;
+    background: #0f172a;
+    color: #f8fafc;
+    padding: 8px 11px;
+    border-radius: 8px;
+    font-size: 12px;
+    line-height: 1.4;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+    opacity: 0;
+    transition: opacity 0.12s;
+    z-index: 20;
+    max-width: 240px;
+  }
+
+  /* Bottom Navigation Chrome */
+  .slide-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px clamp(28px, 4.2vw, 72px);
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+    font-size: 12.5px;
+    color: var(--muted);
+    flex-shrink: 0;
+    position: relative;
+  }
+
+  /* Scale up comfortably on large 1080p / 1440p fullscreen monitors */
+  @media (min-width: 1600px) and (min-height: 860px) {
+    .card { padding: 18px 22px; gap: 10px; }
+    .card p, .card li { font-size: 15px; line-height: 1.52; }
+    .card h3 { font-size: 13px; }
+    .card h4 { font-size: 16.5px; }
+    .qa-box { padding: 16px 20px; gap: 8px; }
+    .qa-q { font-size: 15px; }
+    .qa-a { font-size: 14.5px; line-height: 1.52; }
+    .pipe-step { padding: 15px 17px; }
+    .pipe-step b { font-size: 14.5px; }
+    .pipe-step p { font-size: 13.5px; line-height: 1.46; }
+    .stat-tile { padding: 14px 18px; }
+    .stat-tile .v { font-size: 26px; }
+    .stat-tile .s { font-size: 13px; }
+    table { font-size: 14px; }
+    th, td { padding: 8px 10px; }
+    .eq { font-size: 14.5px; padding: 12px 18px; }
+    .code-block { font-size: 13.5px; padding: 14px 18px; }
+  }
+  .slide.hero .slide-footer {
+    background: rgba(11, 17, 32, 0.72);
+    border-top-color: rgba(255, 255, 255, 0.1);
+    color: #94a3b8;
+  }
+  .progress-bar {
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    height: 3.5px;
+    background: linear-gradient(90deg, var(--cobalt), var(--emerald));
+    transition: width 0.25s ease;
+  }
+  .nav-controls {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .nav-btn {
+    border: 1px solid var(--border-strong);
+    background: var(--surface);
+    color: var(--ink);
+    border-radius: 7px;
+    padding: 4px 10px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    font-family: var(--font-sans);
+    transition: all 0.14s;
+  }
+  .nav-btn:hover { background: var(--surface-soft); border-color: var(--cobalt); color: var(--cobalt); }
+  .slide.hero .nav-btn {
+    background: rgba(255, 255, 255, 0.08);
+    border-color: rgba(255, 255, 255, 0.2);
+    color: #e2e8f0;
+  }
+  .slide.hero .nav-btn:hover { background: rgba(255, 255, 255, 0.18); }
+
+  /* Overview Modal */
+  .overview-modal {
+    position: fixed;
+    inset: 0;
+    background: rgba(13, 17, 23, 0.92);
+    backdrop-filter: blur(8px);
+    z-index: 100;
+    display: none;
+    flex-direction: column;
+    padding: 28px 40px;
+    overflow-y: auto;
+  }
+  .overview-modal.open { display: flex; }
+  .overview-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 18px;
+    color: #fff;
+  }
+  .overview-head h2 { margin: 0; font-size: 20px; }
+  .overview-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+    gap: 12px;
+  }
+  .ov-item {
+    background: #1e293b;
+    border: 1px solid #334155;
+    border-radius: 10px;
+    padding: 13px 15px;
+    cursor: pointer;
+    transition: all 0.15s;
+    color: #e2e8f0;
+  }
+  .ov-item:hover { border-color: #60a5fa; transform: translateY(-2px); background: #263449; }
+  .ov-item.current { border-color: #34d399; box-shadow: 0 0 0 2px rgba(52, 211, 153, 0.25); }
+  .ov-num { font-size: 11px; font-weight: 800; color: #60a5fa; text-transform: uppercase; letter-spacing: 0.08em; }
+  .ov-title { font-size: 13.5px; font-weight: 700; margin-top: 4px; line-height: 1.3; color: #fff; }
+  .ov-sub { font-size: 11.5px; color: #94a3b8; margin-top: 4px; }
+
+  @media (max-width: 980px) {
+    .grid-2, .grid-2-wide-l, .grid-2-wide-r, .grid-3, .grid-4, .hero-kpis, .stat-strip {
+      grid-template-columns: 1fr;
+    }
+    .pipeline { flex-direction: column; }
+    .pipe-arrow { transform: rotate(90deg); }
+    .stage { padding: 6px; }
+    .slide-top, .slide-body, .slide-footer { padding-left: 18px; padding-right: 18px; }
+  }
+
+  @media print {
+    html, body { height: auto; overflow: visible; background: #fff; }
+    .stage { display: block; height: auto; width: auto; padding: 0; }
+    .slide {
+      display: flex !important;
+      width: 100%;
+      height: auto;
+      min-height: 98vh;
+      box-shadow: none;
+      border-radius: 0;
+      page-break-after: always;
+      break-after: page;
+    }
+    .nav-controls, .overview-modal { display: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<div class="stage" id="stage">
+
+<!-- ====================================================================== -->
+<!-- SLIDE 1: HERO TITLE                                                    -->
+<!-- ====================================================================== -->
+<section class="slide hero active" data-title="Learning When to Think: Counterfactual Gate-LoRA" data-section="Overview">
+  <div class="slide-body">
+    <div class="hero-kicker">Thesis Progress Report · 27 November – 3 December 2026</div>
+    <h1>Learning <span>When to Think</span>:<br>Counterfactual Gate-LoRA for Textual Games</h1>
+    <p class="hero-lead">
+      Keeping the player LLM completely frozen, we built an end-to-end counterfactual labeling, QLoRA training,
+      on-policy DAgger, and hindsight backtracking pipeline — uncovering <strong>why</strong> hand-crafted rules fail,
+      <strong>how</strong> closed-loop covariate shift breaks naive learned gates, and <strong>what</strong> explains 100% of the remaining gap to periodic thinking.
+    </p>
+    <div class="hero-kpis">
+      <div class="hero-kpi">
+        <div class="val green">0.528 <span style="font-size:0.55em;font-weight:600;color:#a7f3d0">norm</span></div>
+        <div class="lbl"><strong>R2 <code>lglora35</code></strong> on 50 unseen games (28% wins, 5.9k tok) — <strong>7.4× cheaper</strong> &amp; <strong>2.3× more wins</strong> than Always-Think <code>e1</code></div>
+      </div>
+      <div class="hero-kpi">
+        <div class="val blue">#1 (0.667)</div>
+        <div class="lbl">On the <strong>39 in-horizon games</strong> (cookbook reached), beats <strong>every</strong> baseline including <code>lr4</code> (0.638) at fewer tokens</div>
+      </div>
+      <div class="hero-kpi">
+        <div class="val amber">0.868</div>
+        <div class="lbl">Out-of-game <strong>AUROC</strong> on Round 2 DAgger validation (<code>wAUROC = 0.826</code>), up from <code>0.552</code> zero-shot</div>
+      </div>
+      <div class="hero-kpi">
+        <div class="val">0.187%</div>
+        <div class="lbl">Trainable params (<strong>15.3M / 8.2B</strong> attention LoRA); 1-token gate call hot-swapped on frozen <code>Qwen3-8B-FP8</code></div>
+      </div>
+    </div>
+    <div class="hero-foot">
+      <span>Player: Qwen/Qwen3-8B-FP8 (frozen)</span>
+      <span>·</span>
+      <span>Prompt: CoT+strictnothink (keep=previous)</span>
+      <span>·</span>
+      <span>Train: Cooking L2,4,6,8</span>
+      <span>·</span>
+      <span>Eval: Unseen L1,3,5,7,9 (50 games)</span>
+    </div>
+  </div>
+</section>
+
+<!-- ====================================================================== -->
+<!-- SLIDE 2: RESEARCH ARC & MOTIVATION                                     -->
+<!-- ====================================================================== -->
+<section class="slide" data-title="From Last Week's Findings to Gate-LoRA" data-section="Motivation">
+  <div class="slide-top">
+    <span class="section-pill">01 · Motivation &amp; Research Arc</span>
+    <span class="slide-meta">Where Nov 26 ended → Why we pivoted to learned metacognitive gating</span>
+  </div>
+  <div class="slide-body">
+    <div>
+      <h2 class="slide-title">Why We Built Gate-LoRA Instead of More Rule-Based Gates</h2>
+      <p class="slide-subtitle">Last week established a clean testbed (<code>Qwen3-8B</code> + <code>CoT+strictnothink</code> + <code>keep=previous</code>) and proved that simple heuristics hit a hard ceiling.</p>
+    </div>
+
+    <div class="pipeline">
+      <div class="pipe-step">
+        <div class="num">0</div>
+        <b>Nov 26 Baseline</b>
+        <p>Fixed Qwen3 <code>/no_think</code> drift. Confirmed <code>8B lr4</code> (0.601, 32% win) genuinely beats <code>er4</code> (0.428) &amp; <code>e1</code> (12% win, 43.6k tok). All 5 event gates failed to beat random.</p>
+      </div>
+      <div class="pipe-arrow">→</div>
+      <div class="pipe-step">
+        <div class="num">1</div>
+        <b>Round 0: Diagnostic</b>
+        <p>399 counterfactual forks (~2,400 rollouts) on unseen training levels <code>2,4,6,8</code>. Proved 30% selective thinking beats Always-Think by <strong>1.72×</strong>.</p>
+      </div>
+      <div class="pipe-arrow">→</div>
+      <div class="pipe-step amber">
+        <div class="num">2</div>
+        <b>Round 1: Off-Policy LoRA</b>
+        <p>Trained QLoRA on R0. Strong offline (<code>wAUROC 0.767</code>), beat <code>lgfail</code> live — but exposed <strong>Closed-Loop Covariate Shift ("Silence Trap")</strong>.</p>
+      </div>
+      <div class="pipe-arrow">→</div>
+      <div class="pipe-step emerald">
+        <div class="num">3</div>
+        <b>Round 2: DAgger + v2</b>
+        <p>Collected 388 on-policy states + fixed prompt shortcuts. <code>lglora35</code> jumped to <strong>0.528</strong> &amp; <strong>#1</strong> once cookbook is reached, exposing <strong>H=5 myopia</strong>.</p>
+      </div>
+      <div class="pipe-arrow">→</div>
+      <div class="pipe-step violet">
+        <div class="num">4</div>
+        <b>Round 2.5: Backtracking</b>
+        <p>Implemented &amp; verified wave-batched full-episode hindsight binary search to cure H=5 myopia before Round 3.</p>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="qa-box">
+        <div class="qa-tag">Methodology</div>
+        <div class="qa-q">"Why didn't you directly run AdaptThink (arXiv:2505.13417) with GRPO / DPO on the player LLM?"</div>
+        <div class="qa-a">
+          AdaptThink was built for <strong>single-turn math</strong> (1 question → 1 answer → instant 0/1 reward). TextWorld Cooking is fundamentally different:
+          <ul style="margin:5px 0 0;padding-left:18px;">
+            <li><strong>Long multi-turn horizon:</strong> 45–100 turns and 10k–30k token contexts, with delayed rewards and irreversible deaths (eating an ingredient).</li>
+            <li><strong>Credit assignment:</strong> End-of-game GRPO cannot tell <em>which</em> of 60 turns needed thinking without tens of thousands of rollouts.</li>
+            <li><strong>Policy preservation:</strong> Fine-tuning the player directly risks breaking its reasoning quality or TextWorld grammar. Keeping the player <strong>100% frozen</strong> isolates the gating question cleanly (and gives exact supervision for Round 3 native <code>&lt;/think&gt;</code>-LoRA later).</li>
+          </ul>
+        </div>
+      </div>
+      <div class="qa-box emerald">
+        <div class="qa-tag">Experimental Scope</div>
+        <div class="qa-q">"Why focus on Qwen3-8B-FP8 in Cooking rather than 14B, 4B, or Connect Four?"</div>
+        <div class="qa-a">
+          Last week's cross-scale ablation (Nov 25) identified <code>Qwen3-8B-FP8</code> as the exact <strong>capability sweet spot</strong>:
+          <ul style="margin:5px 0 0;padding-left:18px;">
+            <li><strong>4B &amp; 1.7B:</strong> Too weak to benefit reliably from kept reasoning; high loop/syntax failure rate.</li>
+            <li><strong>14B-AWQ:</strong> Already saturates <code>e1</code>'s 48% win rate under clean ephemeral <code>er4</code> (7.5k tok) — smaller margin for memory/gating gains.</li>
+            <li><strong>8B-FP8:</strong> Huge spread between Never-Think (<code>0.275</code>), <code>er4</code> (<code>0.428</code>), <code>lr4</code> (<code>0.601</code>), and Always-Think <code>e1</code> (<code>0.545</code>, 43.6k tok), plus 450 games split cleanly into odd eval &amp; even train levels.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ====================================================================== -->
+<!-- SLIDE 3: ARCHITECTURE                                                  -->
+<!-- ====================================================================== -->
+<section class="slide" data-title="Architecture: Frozen Player + Hot-Swapped Gate-LoRA" data-section="Architecture">
+  <div class="slide-top">
+    <span class="section-pill">02 · System Architecture</span>
+    <span class="slide-meta">Single-model vLLM serving · 1-token logit-margin gating · Zero player drift</span>
+  </div>
+  <div class="slide-body">
+    <div>
+      <h2 class="slide-title">How Gate-LoRA Works at Live Inference Time</h2>
+      <p class="slide-subtitle">A single frozen <code>Qwen3-8B-FP8</code> instance serves both the fast 1-token metacognitive gate (with LoRA active) and the untouched player (with LoRA disabled).</p>
+    </div>
+
+    <div class="chart-wrap">
+      <svg viewBox="0 0 1120 285" xmlns="http://www.w3.org/2000/svg" aria-label="Gate-LoRA Inference Architecture">
+        <defs>
+          <marker id="arr-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 1L10 5L0 9Z" fill="#2563eb"/></marker>
+          <marker id="arr-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 1L10 5L0 9Z" fill="#059669"/></marker>
+          <marker id="arr-s" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 1L10 5L0 9Z" fill="#64748b"/></marker>
+        </defs>
+
+        <!-- Box 1: Context -->
+        <rect x="14" y="52" width="215" height="170" rx="12" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+        <rect x="14" y="52" width="215" height="32" rx="12" fill="#1e293b"/>
+        <text x="121" y="73" text-anchor="middle" fill="#fff" font-size="12" font-weight="700">1. Bounded Context Builder</text>
+        <text x="26" y="104" fill="#0f172a" font-size="11.5" font-weight="700">Bounded Context (≤ 14k chars)</text>
+        <text x="26" y="124" fill="#475569" font-size="11">• System instructions (pinned)</text>
+        <text x="26" y="142" fill="#059669" font-size="11" font-weight="600">• Pinned cookbook recipe</text>
+        <text x="26" y="160" fill="#059669" font-size="11" font-weight="600">• Pinned kept reasoning</text>
+        <text x="26" y="178" fill="#475569" font-size="11">• Newest turns + current obs</text>
+        <text x="26" y="198" fill="#2563eb" font-size="11" font-weight="600">+ [THINKING GATE] footer</text>
+        <text x="26" y="213" fill="#64748b" font-size="10.5">+ &lt;think&gt;\n\n&lt;/think&gt;\n\n prefill</text>
+
+        <line x1="229" y1="137" x2="275" y2="137" stroke="#2563eb" stroke-width="2.2" marker-end="url(#arr-b)"/>
+
+        <!-- Box 2: Gate-LoRA forward pass -->
+        <rect x="280" y="34" width="275" height="206" rx="12" fill="#eff6ff" stroke="#2563eb" stroke-width="2"/>
+        <rect x="280" y="34" width="275" height="34" rx="12" fill="#2563eb"/>
+        <text x="417" y="55" text-anchor="middle" fill="#fff" font-size="12.5" font-weight="700">2. Gate Call (LoRA ON · 1 Token)</text>
+        <text x="296" y="88" fill="#0f172a" font-size="12" font-weight="700">Qwen3-8B-FP8 + Gate-LoRA</text>
+        <text x="296" y="106" fill="#334155" font-size="11">Attention LoRA: r=16, α=32 (15.3M params)</text>
+        <text x="296" y="123" fill="#334155" font-size="11">Single-token forward pass (top-20 logprobs)</text>
+        <rect x="296" y="136" width="243" height="54" rx="8" fill="#ffffff" stroke="#93c5fd"/>
+        <text x="417" y="156" text-anchor="middle" fill="#1e3a8a" font-size="11.5" font-weight="700">m = log P("YES") − log P("NO")</text>
+        <text x="417" y="176" text-anchor="middle" fill="#2563eb" font-size="12" font-weight="800">p(THINK) = σ(m) ∈ (0, 1)</text>
+        <text x="296" y="209" fill="#475569" font-size="10.8">Token IDs: "YES"=14004, "NO"=8996</text>
+        <text x="296" y="226" fill="#059669" font-size="10.8" font-weight="600">Shares warm KV prefix cache (~10ms)</text>
+
+        <line x1="555" y1="137" x2="598" y2="137" stroke="#2563eb" stroke-width="2.2" marker-end="url(#arr-b)"/>
+
+        <!-- Diamond Decision -->
+        <polygon points="668,78 734,137 668,196 602,137" fill="#fffbeb" stroke="#d97706" stroke-width="2"/>
+        <text x="668" y="133" text-anchor="middle" fill="#92400e" font-size="12" font-weight="800">p ≥ T/100?</text>
+        <text x="668" y="150" text-anchor="middle" fill="#b45309" font-size="10.5">(e.g. lglora35)</text>
+
+        <!-- Branch YES -->
+        <path d="M 668 78 L 668 48 L 778 48" fill="none" stroke="#059669" stroke-width="2.2" marker-end="url(#arr-g)"/>
+        <text x="722" y="40" text-anchor="middle" fill="#059669" font-size="11.5" font-weight="800">YES → THINK</text>
+        <rect x="784" y="16" width="320" height="106" rx="12" fill="#ecfdf5" stroke="#059669" stroke-width="1.8"/>
+        <text x="800" y="40" fill="#065f46" font-size="12.5" font-weight="800">3A. Frozen Player (LoRA OFF)</text>
+        <text x="800" y="60" fill="#334155" font-size="11.5">Generates full &lt;think&gt;…&lt;/think&gt; + command</text>
+        <text x="800" y="79" fill="#334155" font-size="11.5">Updates kept reasoning (keep=previous)</text>
+        <text x="800" y="99" fill="#059669" font-size="11" font-weight="700">Avg cost: ~550–680 tok · High value when needed</text>
+
+        <!-- Branch NO -->
+        <path d="M 668 196 L 668 228 L 778 228" fill="none" stroke="#64748b" stroke-width="2.2" marker-end="url(#arr-s)"/>
+        <text x="722" y="246" text-anchor="middle" fill="#475569" font-size="11.5" font-weight="800">NO → SKIP</text>
+        <rect x="784" y="162" width="320" height="106" rx="12" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.8"/>
+        <text x="800" y="186" fill="#1e293b" font-size="12.5" font-weight="800">3B. Frozen Player (LoRA OFF)</text>
+        <text x="800" y="206" fill="#334155" font-size="11.5">Prefills &lt;think&gt;\n\n&lt;/think&gt;\n\n (+strictnothink)</text>
+        <text x="800" y="225" fill="#334155" font-size="11.5">Outputs 1-line command immediately (~6 tok)</text>
+        <text x="800" y="245" fill="#64748b" font-size="11" font-weight="700">Previous reasoning note stays visible in context</text>
+      </svg>
+      <div class="chart-caption">
+        <span>Single shared vLLM engine: same base weights in VRAM, hot-swapped adapter per request</span>
+        <span>Zero train/eval skew: identical prompt formatting in QLoRA training and live inference</span>
+      </div>
+    </div>
+
+    <div class="grid-3">
+      <div class="qa-box">
+        <div class="qa-tag">Why 1-Token YES/NO vs. MLP Head?</div>
+        <div class="qa-a">Works natively inside vLLM's <strong>Punica LoRA kernels</strong> without modifying vLLM internals or serving a second model. Reading <code>log P(YES) - log P(NO)</code> gives a calibrated continuous probability so <strong>one adapter sweeps any budget</strong> (<code>lglora65/50/35</code>).</div>
+      </div>
+      <div class="qa-box emerald">
+        <div class="qa-tag">Why Attention-Only LoRA?</div>
+        <div class="qa-a"><code>15.3M</code> trainable params (<code>0.187%</code> of 8.2B) regularizes well on 319–627 states, avoids overfitting MLP factual weights, and is <strong>100% compatible with vLLM FP8+LoRA</strong>.</div>
+      </div>
+      <div class="qa-box amber">
+        <div class="qa-tag">Why 4-Bit Train → FP8 Eval?</div>
+        <div class="qa-a">PyTorch QLoRA trains cleanly on a single 24 GB GPU (L4/4090) using <code>Qwen/Qwen3-8B</code> (NF4 + bf16). Because tensor names &amp; architecture match <code>Qwen/Qwen3-8B-FP8</code> identically, the saved PEFT adapter hot-loads straight into vLLM FP8!</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ====================================================================== -->
+<!-- SLIDE 4: DATA HYGIENE & ENGINEERING GUARANTEES                         -->
+<!-- ====================================================================== -->
+<section class="slide" data-title="Data Hygiene, Zero Leakage & Context Pinning" data-section="Experimental Rigor">
+  <div class="slide-top">
+    <span class="section-pill">03 · Experimental Rigor</span>
+    <span class="slide-meta">Zero game leakage · Recipe-preserving compression · Automated metadata tracking</span>
+  </div>
+  <div class="slide-body">
+    <div>
+      <h2 class="slide-title">Preventing Leakage, Context Truncation &amp; Train/Eval Skew</h2>
+      <p class="slide-subtitle">Three subtle failure modes we caught and engineered out before trusting any validation or live numbers.</p>
+    </div>
+
+    <div class="grid-3">
+      <div class="card cobalt">
+        <h3>1. Strict 3-Way Game Split <span class="badge blue">Zero Leakage</span></h3>
+        <p>TextWorld Cooking has 9 difficulty levels × 50 seeds (450 games). We partition strictly by <strong>level</strong> and <strong>game seed</strong>:</p>
+        <ul>
+          <li><strong>Train (Even levels <code>2, 4, 6, 8</code>, seeds 1–8):</strong> 32 games in R0 &amp; R2 (plus seeds 1–20 in R2.5).</li>
+          <li><strong>Offline Val (Even levels <code>2, 4, 6, 8</code>, seeds 9–10):</strong> 8 unseen games (80 states in R1, 160 in R2). <em>No state from a val game ever appears in train.</em></li>
+          <li><strong>Held-Out Live Eval (Odd levels <code>1, 3, 5, 7, 9</code>, seeds 1–10):</strong> <strong>50 completely unseen games</strong> — different maps, recipes, and difficulty tiers, never touched during training or tuning.</li>
+        </ul>
+      </div>
+
+      <div class="card emerald">
+        <h3>2. Recipe-Preserving Compression <span class="badge green">0 Truncated</span></h3>
+        <p>Late-game transcripts reach <strong>70k chars (~20k tokens)</strong> — too long for 24 GB QLoRA training. Naive tail truncation at 12k chars dropped the cookbook recipe on <strong>45% of late-game turns!</strong></p>
+        <p>Our shared context compressor (capped at 14,000 chars / 4,608 tokens):</p>
+        <ul>
+          <li>Always pins the system instructions.</li>
+          <li>Pins the <strong>cookbook recipe / objective</strong> whenever truncation triggers.</li>
+          <li>Pins the <strong>most recent kept reasoning trace</strong>.</li>
+          <li>Fills remaining budget with newest complete turns → <strong>0 truncated examples</strong> in R1 &amp; R2.</li>
+        </ul>
+      </div>
+
+      <div class="card violet">
+        <h3>3. Zero Train/Eval Skew <span class="badge violet">Exact Parity</span></h3>
+        <p>Small prompt formatting mismatches silently ruin LoRA classifiers. We enforce exact parity:</p>
+        <ul>
+          <li><strong>One shared formatter:</strong> The exact same gate prompt builder runs in both offline QLoRA training and live vLLM inference.</li>
+          <li><strong>Self-describing checkpoints:</strong> Every saved adapter bundles its prompt version (<code>v1</code> vs <code>v2</code>), context length cap, and target tokens as metadata.</li>
+          <li><strong>Automatic version matching:</strong> The serving engine reads each checkpoint's metadata on load, preventing any version mismatch across rounds.</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="qa-box amber">
+      <div class="qa-tag">Generalization Fairness</div>
+      <div class="qa-q">"Doesn't pinning the recipe text during context compression leak Cooking-specific knowledge into the gate?"</div>
+      <div class="qa-a">
+        No — it only solves a <strong>24 GB QLoRA memory ceiling</strong> during training (without it, late-game trajectories >14k chars would hide the game's core objective from the gate even though the frozen player still sees it in its 24k vLLM context!). The pattern matches generic objective headers (<code>Recipe # / Ingredients / Directions</code>) and triggers <em>only</em> when a transcript exceeds 14,000 characters. Crucially, the gate still receives zero game-state oracle features — only raw conversation text.
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ====================================================================== -->
+<!-- SLIDE 5: ROUND 0 METHODOLOGY                                           -->
+<!-- ====================================================================== -->
+<section class="slide" data-title="Round 0: Testing 'What If We Think Here?'" data-section="Round 0">
+  <div class="slide-top">
+    <span class="section-pill">04 · Round 0 Diagnostic</span>
+    <span class="slide-meta">40 training games · 399 sampled turns · ~2,400 short test runs</span>
+  </div>
+  <div class="slide-body">
+    <div>
+      <h2 class="slide-title">Round 0: Testing "What If We Think Right Now?"</h2>
+      <p class="slide-subtitle">Before training any LoRA, we rewound real game turns and ran both <strong>THINK</strong> and <strong>SKIP</strong> from the exact same moment to measure when thinking actually helps.</p>
+    </div>
+
+    <div class="chart-wrap">
+      <svg viewBox="0 0 1120 230" xmlns="http://www.w3.org/2000/svg" aria-label="What-If Comparison Diagram">
+        <defs>
+          <marker id="a2-b" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1L10 5L0 9Z" fill="#2563eb"/></marker>
+          <marker id="a2-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1L10 5L0 9Z" fill="#059669"/></marker>
+          <marker id="a2-r" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1L10 5L0 9Z" fill="#64748b"/></marker>
+        </defs>
+
+        <!-- Step 1: Collect Turns -->
+        <rect x="12" y="65" width="242" height="100" rx="10" fill="#f8fafc" stroke="#cbd5e1" stroke-width="1.5"/>
+        <text x="26" y="88" fill="#1e293b" font-size="12" font-weight="800">1. Collect Real Game Turns</text>
+        <text x="26" y="108" fill="#475569" font-size="11">40 training games (L2, 4, 6, 8)</text>
+        <text x="26" y="125" fill="#475569" font-size="11">Played with random 25% think</text>
+        <text x="26" y="144" fill="#2563eb" font-size="11" font-weight="700">Sample ≤10 unique turns/game → 399</text>
+
+        <line x1="254" y1="115" x2="294" y2="115" stroke="#2563eb" stroke-width="2" marker-end="url(#a2-b)"/>
+
+        <!-- Snapshot State Node -->
+        <circle cx="340" cy="115" r="40" fill="#eff6ff" stroke="#2563eb" stroke-width="2.5"/>
+        <text x="340" y="111" text-anchor="middle" fill="#1e3a8a" font-size="14" font-weight="800">Turn t</text>
+        <text x="340" y="128" text-anchor="middle" fill="#3b82f6" font-size="10.5" font-weight="600">exact rewind</text>
+
+        <!-- Upper Fork: THINK -->
+        <path d="M 374 92 C 415 52, 435 52, 470 52" fill="none" stroke="#059669" stroke-width="2.2" marker-end="url(#a2-g)"/>
+        <rect x="476" y="16" width="340" height="84" rx="10" fill="#ecfdf5" stroke="#059669" stroke-width="1.8"/>
+        <text x="492" y="38" fill="#065f46" font-size="12.5" font-weight="800">Universe A: Force THINK (3 tries)</text>
+        <text x="492" y="57" fill="#334155" font-size="11.2">Step 0: Think before acting (saves reasoning note)</text>
+        <text x="492" y="74" fill="#334155" font-size="11.2">Steps 1–4: Play 4 fast turns without thinking</text>
+        <text x="492" y="91" fill="#059669" font-size="11" font-weight="700">→ Average 5-step score + thinking token cost</text>
+
+        <!-- Lower Fork: SKIP -->
+        <path d="M 374 138 C 415 178, 435 178, 470 178" fill="none" stroke="#64748b" stroke-width="2.2" marker-end="url(#a2-r)"/>
+        <rect x="476" y="130" width="340" height="84" rx="10" fill="#f8fafc" stroke="#94a3b8" stroke-width="1.8"/>
+        <text x="492" y="152" fill="#1e293b" font-size="12.5" font-weight="800">Universe B: Force SKIP (3 tries)</text>
+        <text x="492" y="171" fill="#334155" font-size="11.2">Step 0: Act directly without thinking</text>
+        <text x="492" y="188" fill="#334155" font-size="11.2">Steps 1–4: Play 4 fast turns without thinking</text>
+        <text x="492" y="205" fill="#475569" font-size="11" font-weight="700">→ Average 5-step score (0 thinking tokens)</text>
+
+        <!-- Merge to Delta Q -->
+        <path d="M 816 58 L 866 104" fill="none" stroke="#059669" stroke-width="2" marker-end="url(#a2-b)"/>
+        <path d="M 816 172 L 866 126" fill="none" stroke="#64748b" stroke-width="2" marker-end="url(#a2-b)"/>
+
+        <rect x="872" y="54" width="234" height="122" rx="12" fill="#1e293b"/>
+        <text x="989" y="80" text-anchor="middle" fill="#93c5fd" font-size="11.5" font-weight="700">THINKING GAIN (ΔQ)</text>
+        <text x="989" y="106" text-anchor="middle" fill="#ffffff" font-size="14" font-weight="800">ΔQ = Score(THINK) − Score(SKIP)</text>
+        <text x="989" y="130" text-anchor="middle" fill="#34d399" font-size="11">ΔQ &gt; 0 : thinking helped</text>
+        <text x="989" y="147" text-anchor="middle" fill="#cbd5e1" font-size="11">ΔQ = 0 : wasted tokens</text>
+        <text x="989" y="164" text-anchor="middle" fill="#f87171" font-size="11">ΔQ &lt; 0 : overthinking hurt!</text>
+      </svg>
+    </div>
+
+    <div class="eq">
+      5-Step Score = Game points gained + Win bonus (+0.25) − Game-over penalty (−0.50)
+      &nbsp;&nbsp;&nbsp;·&nbsp;&nbsp;&nbsp;
+      (Milder +0.10 / −0.20 used during training)
+    </div>
+
+    <div class="grid-3">
+      <div class="qa-box">
+        <div class="qa-tag">Why Look 5 Steps Ahead (H = 5)?</div>
+        <div class="qa-a">Matches our <code>lr4</code> rhythm (1 thought guides the next 4–5 commands) while keeping ~2,400 runs fast (~25 min on a 4090). <em>Later in Round 2 we discovered where 5 steps is too short!</em></div>
+      </div>
+      <div class="qa-box emerald">
+        <div class="qa-tag">Why Skip Thinking on Steps 1–4?</div>
+        <div class="qa-a">Keeps the test fair: it measures the impact of <strong>this single thought at Step 0</strong> (plus its saved note) without later random thoughts muddying the comparison.</div>
+      </div>
+      <div class="qa-box amber">
+        <div class="qa-tag">Why Repeat Each Choice 3 Times?</div>
+        <div class="qa-a">Because LLM sampling has randomness, running both THINK and SKIP 3 times averages out luck and lets us verify that the measured gain is repeatable (not coin flips).</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ====================================================================== -->
+<!-- SLIDE 6: ROUND 0 FINDINGS PART 1                                       -->
+<!-- ====================================================================== -->
+<section class="slide" data-title="Round 0 Findings: Selective Thinking Beats Always-Think" data-section="Round 0">
+  <div class="slide-top">
+    <span class="section-pill">05 · Round 0 Findings (1/2)</span>
+    <span class="slide-meta">399 tested turns · Real, repeatable signal with a 1.72× selective-thinking ceiling</span>
+  </div>
+  <div class="slide-body">
+    <div>
+      <h2 class="slide-title">Thinking Helps Overall — Yet 52% Are Ties &amp; 19% Actually Hurt</h2>
+      <p class="slide-subtitle">Over 70% of thinking turns add zero or negative value. Skipping the harmful turns lets <strong>selective thinking at 30% budget beat Always-Think</strong>.</p>
+    </div>
+
+    <div class="stat-strip">
+      <div class="stat-tile">
+        <div class="k">Average Gain (399 turns)</div>
+        <div class="v green">+0.024</div>
+        <div class="s">Positive &amp; statistically significant (<code>p = 0.02</code>)</div>
+      </div>
+      <div class="stat-tile">
+        <div class="k">What Actually Happened</div>
+        <div class="v">29% / 52% / <span style="color:var(--crimson)">19%</span></div>
+        <div class="s">Helped · No difference · <strong>Hurt score</strong></div>
+      </div>
+      <div class="stat-tile">
+        <div class="k">Repeatability (3 tries)</div>
+        <div class="v blue">r = 0.59</div>
+        <div class="s">First 2 tries predict the 3rd → real signal, not luck</div>
+      </div>
+      <div class="stat-tile">
+        <div class="k">Best-Case @ 30% Budget</div>
+        <div class="v green">+0.041</div>
+        <div class="s"><strong>1.72× Always-Think</strong> (+0.024) · <strong>5.7× Random</strong></div>
+      </div>
+    </div>
+
+    <div class="grid-2-wide-r">
+      <div class="card">
+        <h3>THINK vs. SKIP Over the Next 5 Turns (399 States)</h3>
+        <table>
+          <thead><tr><th>Metric</th><th class="num">THINK</th><th class="num">SKIP</th><th class="num">Difference</th></tr></thead>
+          <tbody>
+            <tr><td>5-step game score gained</td><td class="num">+0.072</td><td class="num">+0.053</td><td class="num pos">+0.019 (+36%)</td></tr>
+            <tr><td>Finished &amp; won within 5 steps</td><td class="num">3.4%</td><td class="num">1.8%</td><td class="num pos">1.9× higher</td></tr>
+            <tr><td>Died (game over) within 5 steps</td><td class="num">6.5%</td><td class="num">6.7%</td><td class="num pos">−0.2 pp</td></tr>
+            <tr><td>First command rejected by parser</td><td class="num">33.8%</td><td class="num">44.3%</td><td class="num pos">−10.5 pp</td></tr>
+            <tr><td>Average thinking cost</td><td class="num">681 tok</td><td class="num">0 tok</td><td class="num">+681 tok/turn</td></tr>
+          </tbody>
+        </table>
+        <div class="qa-box" style="margin-top:auto;">
+          <div class="qa-tag">How We Estimated the Best-Case Curve Fairly</div>
+          <div class="qa-a">To avoid cherry-picking lucky runs, we used <strong>2 of the 3 tries</strong> to pick the best turns to think on, and measured the actual gain on the <strong>held-out 3rd try</strong>. That honest test still peaks at <strong>+0.041 (1.72× Always-Think)</strong> at 30% budget.</div>
+        </div>
+      </div>
+
+      <div class="chart-wrap">
+        <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);">Expected Gain vs. How Often We Think (Honest Held-Out Best-Case)</div>
+        <svg viewBox="0 0 560 285" xmlns="http://www.w3.org/2000/svg" aria-label="Selective Thinking Budget Curve">
+          <!-- Grid -->
+          <g stroke="#e2e8f0" stroke-width="1">
+            <line x1="56" y1="240" x2="535" y2="240"/>
+            <line x1="56" y1="194" x2="535" y2="194"/>
+            <line x1="56" y1="148" x2="535" y2="148"/>
+            <line x1="56" y1="102" x2="535" y2="102"/>
+            <line x1="56" y1="56" x2="535" y2="56"/>
+            <line x1="56" y1="26" x2="535" y2="26"/>
+          </g>
+          <!-- Y labels (0 to 0.045, y=240 - val/0.045*214) -->
+          <g fill="#64748b" font-size="11" text-anchor="end">
+            <text x="48" y="244">0.000</text>
+            <text x="48" y="198">+0.010</text>
+            <text x="48" y="152">+0.020</text>
+            <text x="48" y="106">+0.030</text>
+            <text x="48" y="60">+0.040</text>
+          </g>
+          <!-- X labels (0% to 100%: x = 56 + pct*4.75) -->
+          <g fill="#64748b" font-size="11" text-anchor="middle">
+            <text x="56" y="259">0%</text>
+            <text x="151" y="259">20%</text>
+            <text x="198" y="259">30%</text>
+            <text x="293" y="259">50%</text>
+            <text x="436" y="259">80%</text>
+            <text x="531" y="259">100%</text>
+            <text x="293" y="278" font-weight="700" fill="#334155">Share of Turns Where Thinking Is Enabled</text>
+          </g>
+
+          <!-- Always-Think horizontal reference line (+0.0240 -> y = 126) -->
+          <line x1="56" y1="126" x2="531" y2="126" stroke="#d97706" stroke-width="1.6" stroke-dasharray="6,4"/>
+          <text x="526" y="119" text-anchor="end" fill="#b45309" font-size="11" font-weight="700">Always-Think (+0.024)</text>
+
+          <!-- Random gating line (0,0) -> (100%, +0.0240) -->
+          <line x1="56" y1="240" x2="531" y2="126" stroke="#94a3b8" stroke-width="2" stroke-dasharray="4,4"/>
+          <text x="432" y="168" fill="#64748b" font-size="11" font-weight="600" transform="rotate(-13.5 432 168)">Random Gating</text>
+
+          <!-- Best-case held-out oracle curve -->
+          <path d="M 56 240 L 103.5 93 L 151 60 L 174.75 50 L 198.5 44 L 293.5 46 L 531 126"
+                fill="none" stroke="#059669" stroke-width="3" stroke-linejoin="round"/>
+          <!-- Shaded gain above Always-Think -->
+          <polygon points="86,126 103.5,93 151,60 174.75,50 198.5,44 293.5,46 531,126"
+                   fill="rgba(5,150,105,0.11)"/>
+
+          <!-- Points on curve -->
+          <g fill="#059669">
+            <circle cx="103.5" cy="93" r="4"/>
+            <circle cx="151" cy="60" r="4"/>
+            <circle cx="174.75" cy="50" r="4"/>
+            <circle cx="198.5" cy="44" r="6" stroke="#fff" stroke-width="2"/>
+            <circle cx="293.5" cy="46" r="4"/>
+            <circle cx="531" cy="126" r="4.5" fill="#d97706"/>
+          </g>
+          <text x="206" y="34" fill="#065f46" font-size="12" font-weight="800">Best possible @ 30%: +0.041 (1.72× Always-Think!)</text>
+
+          <!-- Heuristic markers -->
+          <circle cx="240" cy="182" r="5.5" fill="#dc2626"/>
+          <text x="249" y="185" fill="#dc2626" font-size="11" font-weight="700">gfail rule (+0.012)</text>
+
+          <circle cx="282" cy="161" r="5" fill="#7c3aed"/>
+          <text x="291" y="164" fill="#6d28d9" font-size="10.5" font-weight="700">fail / stuck / cookbook (+0.017)</text>
+
+          <rect x="170" y="208" width="9" height="9" fill="#0f172a"/>
+          <text x="184" y="220" fill="#0f172a" font-size="10.5" font-weight="700">Simple 6-flag model (+0.006)</text>
+        </svg>
+        <div class="chart-caption">
+          <span>Why the curve drops after 30%: once you start thinking on the 19% harmful turns, average score falls back down to Always-Think.</span>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ====================================================================== -->
+<!-- SLIDE 7: ROUND 0 FINDINGS PART 2 (REGIMES & WHY SEMANTICS MATTER)      -->
+<!-- ====================================================================== -->
+<section class="slide" data-title="When Thinking Helps vs. Why Simple Rules Fail" data-section="Round 0">
+  <div class="slide-top">
+    <span class="section-pill">06 · Round 0 Findings (2/2)</span>
+    <span class="slide-meta">2× token waste before seeing the recipe · Why a model that reads text is required</span>
+  </div>
+  <div class="slide-body">
+    <div>
+      <h2 class="slide-title">Broad Patterns Exist — But Simple Rules Still Fail</h2>
+      <p class="slide-subtitle">Thinking without the recipe costs <strong>2× more tokens for zero gain</strong>, yet simple yes/no flags cannot separate the high-stakes turns that decide the game.</p>
+    </div>
+
+    <div class="grid-2-wide-l">
+      <div class="chart-wrap">
+        <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);">Average Thinking Gain (bars) &amp; Token Cost (right labels) by Situation</div>
+        <svg viewBox="0 0 600 330" xmlns="http://www.w3.org/2000/svg" aria-label="Situation Gain Bar Chart">
+          <!-- Zero line at x=290; scale: 0.05 = 185px => 3700 px per unit -->
+          <line x1="290" y1="14" x2="290" y2="305" stroke="#475569" stroke-width="1.5"/>
+          <g fill="#64748b" font-size="10.5" text-anchor="middle">
+            <text x="142" y="320">−0.04</text>
+            <text x="216" y="320">−0.02</text>
+            <text x="290" y="320" font-weight="700" fill="#0f172a">0.00</text>
+            <text x="364" y="320">+0.02</text>
+            <text x="438" y="320">+0.04</text>
+          </g>
+          <g stroke="#e2e8f0" stroke-width="1" stroke-dasharray="3,3">
+            <line x1="142" y1="14" x2="142" y2="305"/>
+            <line x1="216" y1="14" x2="216" y2="305"/>
+            <line x1="364" y1="14" x2="364" y2="305"/>
+            <line x1="438" y1="14" x2="438" y2="305"/>
+          </g>
+
+          <g font-size="11.5">
+            <!-- 1. Just read cookbook +0.0464, 674t -->
+            <text x="136" y="38" text-anchor="end" fill="#0f172a" font-weight="600">Just read cookbook</text>
+            <rect x="290" y="24" width="171.7" height="19" rx="4" fill="#059669"/>
+            <text x="468" y="38" fill="#065f46" font-weight="700">+0.046 · 674 tok</text>
+
+            <!-- 2. 3 turns since think +0.0436, 664t -->
+            <text x="136" y="67" text-anchor="end" fill="#0f172a" font-weight="600">3 turns since think</text>
+            <rect x="290" y="53" width="161.3" height="19" rx="4" fill="#059669"/>
+            <text x="458" y="67" fill="#065f46" font-weight="700">+0.044 · 664 tok</text>
+
+            <!-- 3. 4+ turns since think +0.0403, 552t -->
+            <text x="136" y="96" text-anchor="end" fill="#0f172a" font-weight="600">4+ turns since think</text>
+            <rect x="290" y="82" width="149.1" height="19" rx="4" fill="#10b981"/>
+            <text x="446" y="96" fill="#065f46" font-weight="700">+0.040 · 552 tok</text>
+
+            <!-- 4. Has seen cookbook +0.0332, 564t -->
+            <text x="136" y="125" text-anchor="end" fill="#334155">Has seen cookbook</text>
+            <rect x="290" y="111" width="122.8" height="19" rx="4" fill="#34d399"/>
+            <text x="420" y="125" fill="#065f46" font-weight="600">+0.033 · 564 tok</text>
+
+            <!-- 5. Last cmd rejected +0.0315, 607t -->
+            <text x="136" y="154" text-anchor="end" fill="#334155">Last cmd rejected</text>
+            <rect x="290" y="140" width="116.5" height="19" rx="4" fill="#34d399"/>
+            <text x="413" y="154" fill="#065f46" font-weight="600">+0.032 · 607 tok</text>
+
+            <!-- 6. Inside kitchen +0.0285, 545t -->
+            <text x="136" y="183" text-anchor="end" fill="#334155">Inside the kitchen</text>
+            <rect x="290" y="169" width="105.5" height="19" rx="4" fill="#60a5fa"/>
+            <text x="402" y="183" fill="#1e40af" font-weight="600">+0.029 · 545 tok</text>
+
+            <!-- 7. 1 turn since think +0.0114, 840t -->
+            <text x="136" y="212" text-anchor="end" fill="#64748b">1 turn since think</text>
+            <rect x="290" y="198" width="42.2" height="19" rx="4" fill="#94a3b8"/>
+            <text x="339" y="212" fill="#475569">+0.011 · 840 tok</text>
+
+            <!-- 8. Outside kitchen +0.0013, 1370t -->
+            <text x="136" y="241" text-anchor="end" fill="#b45309" font-weight="700">Outside the kitchen</text>
+            <rect x="290" y="227" width="5" height="19" rx="2" fill="#f59e0b"/>
+            <text x="302" y="241" fill="#b45309" font-weight="700">+0.001 · 1,370 tok (2.5×!)</text>
+
+            <!-- 9. No cookbook yet -0.0101, 1115t -->
+            <text x="136" y="270" text-anchor="end" fill="#dc2626" font-weight="700">No cookbook yet</text>
+            <rect x="252.6" y="256" width="37.4" height="19" rx="4" fill="#ef4444"/>
+            <text x="298" y="270" fill="#dc2626" font-weight="700">−0.010 · 1,115 tok (2×!)</text>
+
+            <!-- 10. Very first turn -0.0478, 386t -->
+            <text x="136" y="299" text-anchor="end" fill="#dc2626" font-weight="700">First turn of game</text>
+            <rect x="142" y="285" width="148" height="19" rx="4" fill="#b91c1c"/>
+            <text x="298" y="299" fill="#b91c1c" font-weight="700">−0.048 · 386 tok</text>
+          </g>
+        </svg>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:12px;">
+        <div class="card crimson">
+          <h3>Why Simple Flags Fail: Two "Twin" Game Turns</h3>
+          <p>A simple classifier using 6 basic flags (in kitchen, saw cookbook, command rejected, turns since last think, etc.) scored <strong>+0.006 @ 25%</strong> — <em>no better than random guessing (+0.006)</em>. Look at two real turns with the <strong>exact same flags</strong> (in kitchen, saw recipe, last move succeeded, just scored):</p>
+          <div style="display:flex;flex-direction:column;gap:8px;margin-top:4px;">
+            <div style="background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;padding:9px 11px;">
+              <div style="font-size:12px;font-weight:800;color:#065f46;">Game A (L4, turn 9) &nbsp;→&nbsp; ΔQ = +0.700 (THINK SAVES GAME)</div>
+              <div style="font-size:12.5px;color:#334155;margin-top:2px;">Skipping blindly runs <code>chop yellow potato with knife</code> and <strong>dies</strong>. Thinking checks the recipe, runs <code>dice yellow potato</code>, and survives.</div>
+            </div>
+            <div style="background:#fef2f2;border:1px solid #fecaca;border-radius:8px;padding:9px 11px;">
+              <div style="font-size:12px;font-weight:800;color:#991b1b;">Game B (L6, turn 29) &nbsp;→&nbsp; ΔQ = −0.500 (THINK HURTS GAME)</div>
+              <div style="font-size:12.5px;color:#334155;margin-top:2px;">Skipping already has the exact right move (<code>dice yellow potato with knife</code>) in its saved note. Thinking second-guesses itself, runs <code>take yellow potato</code>, and <strong>dies</strong>.</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="qa-box">
+          <div class="qa-tag">Why We Need Gate-LoRA</div>
+          <div class="qa-a">To separate Game A from Game B, the gate has to <strong>read the actual conversation</strong> — comparing the recipe, inventory, and saved reasoning note. Simple flags can't do that; a lightweight LoRA on <code>Qwen3-8B</code> can.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ====================================================================== -->
+<!-- SLIDE 8: TRAINING OBJECTIVE & LOSS DESIGN                              -->
+<!-- ====================================================================== -->
+<section class="slide" data-title="Training Objective, Utility Formula & Loss Design" data-section="Training Method">
+  <div class="slide-top">
+    <span class="section-pill">07 · Objective &amp; Loss Design</span>
+    <span class="slide-meta">Every hyperparameter grounded in Round 0 diagnostics</span>
+  </div>
+  <div class="slide-body">
+    <div>
+      <h2 class="slide-title">How We Turn Counterfactual Rollouts into a Calibrated Gate Objective</h2>
+      <p class="slide-subtitle">Four deliberate mathematical choices prevent outlier dominance, align with token cost, and guarantee clean vLLM logprob extraction.</p>
+    </div>
+
+    <div class="grid-2">
+      <div class="card cobalt">
+        <h3>Step 1 — Net Utility &amp; Clipped Weights</h3>
+        <div class="eq" style="text-align:left;font-size:12.3px;line-height:1.7;">
+          ΔQ<sub>mild</sub>(s) = R̄<sub>THINK</sub>(+0.10·won − 0.20·lost) − R̄<sub>SKIP</sub><br>
+          <strong>u<sub>i</sub> = ΔQ<sub>mild</sub>(s<sub>i</sub>) − λ · (think_tok<sub>i</sub> / 1000)</strong>, &nbsp; λ = 0.015<br>
+          y<sub>i</sub> = 𝟙[u<sub>i</sub> &gt; 0] &nbsp;&nbsp;·&nbsp;&nbsp; <strong>w<sub>i</sub> = max(0.01, min(|u<sub>i</sub>|, 0.25))</strong>
+        </div>
+        <ul>
+          <li><strong>Why mild terminal weights (+0.10 / −0.20)?</strong> Moderating death swings raises repeatability across runs from <code>r = 0.59 → 0.63</code> (<code>0.65</code> on pure game points) while still respecting wins/deaths.</li>
+          <li><strong>Why λ = 0.015 / 1k tok?</strong> Penalizes bloated 1,370-tok thoughts (<code>−0.0205</code>) and naturally places the positive label rate at <strong>28.6%</strong> (R0) / <strong>26.8%</strong> (R2) — right on the <strong>best-case 25–30% peak</strong>!</li>
+          <li><strong>Why clip w<sub>i</sub> ∈ [0.01, 0.25]?</strong> Yields a balanced <strong>52.9% / 47.1%</strong> pos/neg weight split, keeps ties low-weight (<code>0.01</code>), and stops 1–2 extreme <code>±0.5/+1.35</code> outliers from hijacking gradients.</li>
+        </ul>
+      </div>
+
+      <div class="card emerald">
+        <h3>Step 2 — Margin BCE + Vocab Anchor Loss</h3>
+        <div class="eq" style="text-align:left;font-size:12.3px;line-height:1.7;">
+          m<sub>i</sub> = logit<sub>θ</sub>("YES" | x<sub>i</sub>) − logit<sub>θ</sub>("NO" | x<sub>i</sub>)<br>
+          <strong>ℒ<sub>total</sub> = wBCE(m<sub>i</sub>, y<sub>i</sub>; w<sub>i</sub>) + 0.05 · CE<sub>vocab</sub>(logits<sub>θ</sub>, target_tok)</strong>
+        </div>
+        <ul>
+          <li><strong>Why logit-margin BCE instead of raw MSE on ΔQ?</strong> Raw MSE is heavily skewed by a handful of extreme terminal outcomes and doesn't directly optimize ranking or binary threshold calibration.</li>
+          <li><strong>Why add <code>0.05 · CE<sub>vocab</sub></code>?</strong> Pure 2-logit BCE only constrains the <em>difference</em> <code>logit[YES] − logit[NO]</code>; both logits could drift below other tokens and vanish from vLLM's <code>top-20 logprobs</code>! The <code>0.05</code> anchor keeps <code>YES</code> and <code>NO</code> locked at rank #1 and #2.</li>
+          <li><strong>Training config:</strong> 4-bit NF4 QLoRA (<code>bf16</code>), <code>r=16, α=32, dropout=0.05</code>, <code>lr=1e-4</code>, cosine warmup 10%, effective batch size 8, 4 epochs (~38 min R1 / ~68 min R2 on L4 24 GB).</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="qa-box violet" style="background:linear-gradient(135deg,#f5f3ff 0%,#eff6ff 100%);border-color:#ddd6fe;border-left-color:var(--violet);">
+      <div class="qa-tag" style="color:var(--violet);">Why Not Standard SFT on Binary YES/NO Labels?</div>
+      <div class="qa-a">
+        Standard unweighted cross-entropy treats a borderline tie (<code>u = −0.002</code>) with the same gradient weight as a game-saving turn (<code>u = +0.45</code>) — wasting ~52% of capacity memorizing noise on tie states. Advantage-weighted BCE concentrates gradient signal cleanly on high-leverage decisions while still learning from cheap negative states.
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ====================================================================== -->
+<!-- SLIDE 9: ROUND 1 RESULTS (OFFLINE & LIVE)                              -->
+<!-- ====================================================================== -->
+<section class="slide" data-title="Round 1 Off-Policy Gate-LoRA: Offline Win, Live Surprise" data-section="Round 1">
+  <div class="slide-top">
+    <span class="section-pill amber">08 · Round 1 (Off-Policy Gate-LoRA)</span>
+    <span class="slide-meta">Trained on R0 (319 train / 80 val) · Live eval on 50 unseen games (L1,3,5,7,9)</span>
+  </div>
+  <div class="slide-body">
+    <div>
+      <h2 class="slide-title">Round 1: Strong Offline Calibration — But Live Firing Collapsed</h2>
+      <p class="slide-subtitle">Training on just 319 states taught Qwen3-8B to beat <code>gfail</code> and Always-Think offline and Pareto-dominate <code>lgfail</code> live — yet exposed a critical closed-loop surprise.</p>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h3>Offline Out-of-Game Validation (8 Unseen R0 Games, 80 States)</h3>
+        <table>
+          <thead><tr><th>Checkpoint</th><th class="num">wBCE</th><th class="num">wAUROC</th><th class="num">r(dN)</th><th class="num">Fire@0.5</th><th class="num">ΔQ Gain</th></tr></thead>
+          <tbody>
+            <tr class="hl-red"><td>Epoch 0 (zero-shot)</td><td class="num">3.154</td><td class="num">0.570</td><td class="num neg">−0.022</td><td class="num">8.8%</td><td class="num">+0.0063</td></tr>
+            <tr><td>Epoch 1</td><td class="num">0.746</td><td class="num">0.674</td><td class="num">+0.216</td><td class="num">83.8%</td><td class="num">+0.0139</td></tr>
+            <tr><td>Epoch 2</td><td class="num">0.692</td><td class="num">0.686</td><td class="num">+0.139</td><td class="num">53.8%</td><td class="num">+0.0050</td></tr>
+            <tr><td>Epoch 3</td><td class="num"><strong>0.647</strong></td><td class="num">0.757</td><td class="num">+0.200</td><td class="num">46.2%</td><td class="num pos">+0.0185</td></tr>
+            <tr class="hl-green"><td>Epoch 4 (best checkpoint)</td><td class="num">0.662</td><td class="num pos">0.767</td><td class="num pos">+0.205</td><td class="num">32.5%</td><td class="num pos">+0.0165</td></tr>
+            <tr><td style="color:var(--muted)">Baseline: gfail / Always-Think</td><td class="num">—</td><td class="num">—</td><td class="num">—</td><td class="num">41% / 100%</td><td class="num">+0.0104 / +0.0090</td></tr>
+          </tbody>
+        </table>
+        <p style="margin-top:4px;">Zero-shot Qwen3-8B cannot gate itself (<code>wBCE 3.15</code>, <code>r(dN) = −0.022</code>). After 4 epochs, it beats <code>gfail</code> by <strong>+59%</strong> and Always-Think by <strong>+83%</strong> while capturing ~42% of Oracle@30% (<code>+0.0390</code>).</p>
+      </div>
+
+      <div class="card">
+        <h3>Live Held-Out Eval (50 Unseen Games, L1, 3, 5, 7, 9)</h3>
+        <table>
+          <thead><tr><th>Mode</th><th class="num">Norm</th><th class="num">Win%</th><th class="num">Loop%</th><th class="num">Fire%</th><th class="num">Gen Tok</th></tr></thead>
+          <tbody>
+            <tr><td><code>0</code> (never think)</td><td class="num">0.275</td><td class="num">10%</td><td class="num">52%</td><td class="num">0.0%</td><td class="num">452</td></tr>
+            <tr class="hl-amber"><td><strong>R1 <code>lglora50</code></strong></td><td class="num"><strong>0.426</strong></td><td class="num">20%</td><td class="num neg">34%</td><td class="num"><strong>10.2%</strong></td><td class="num"><strong>2,649</strong></td></tr>
+            <tr><td><code>lgfail</code> (rule gate)</td><td class="num">0.406</td><td class="num">26%</td><td class="num">22%</td><td class="num">20.9%</td><td class="num">4,376</td></tr>
+            <tr><td><code>lgrand25</code></td><td class="num">0.549</td><td class="num">34%</td><td class="num">10%</td><td class="num">25.4%</td><td class="num">8,323</td></tr>
+            <tr><td><code>lr4</code></td><td class="num">0.601</td><td class="num">32%</td><td class="num">0%</td><td class="num">22.8%</td><td class="num">10,741</td></tr>
+            <tr><td><code>er4</code></td><td class="num">0.428</td><td class="num">14%</td><td class="num">4%</td><td class="num">23.8%</td><td class="num">14,631</td></tr>
+            <tr><td><code>e1</code> (always think)</td><td class="num">0.545</td><td class="num">12%</td><td class="num">0%</td><td class="num">97.7%</td><td class="num">43,550</td></tr>
+          </tbody>
+        </table>
+        <p style="margin-top:4px;"><strong>What worked:</strong> Strictly Pareto-dominates <code>lgfail</code> (<code>+0.020</code> at <strong>−39% tokens</strong>) &amp; ties <code>er4</code> at <strong>5.5× fewer tokens</strong>. On the <strong>33 non-loop games</strong>, averaged <strong>0.545</strong> (matching <code>lgrand25</code> &amp; <code>e1</code>! e.g. <code>L1-S7</code> won in <strong>864 tok</strong> vs <code>lr4</code>'s 12,480 tok).</p>
+      </div>
+    </div>
+
+    <div class="qa-box crimson">
+      <div class="qa-tag">The Central Mystery of Round 1</div>
+      <div class="qa-q">"How could a gate calibrated to fire 32.5% on unseen validation games suddenly drop to 10.2% live and loop-stop on 34% (17/50) of games?"</div>
+      <div class="qa-a">
+        <strong>8 of 50 games had ZERO thinks total</strong> (averaging <code>0.038</code> score!), and 9 more fell into mid-game silent loops. Inspecting live turn-by-turn probabilities revealed a textbook RL pathology: <strong>Closed-Loop Covariate Shift ("The Silence Trap")</strong>.
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ====================================================================== -->
+<!-- SLIDE 10: DISCOVERY #1 — THE SILENCE TRAP                              -->
+<!-- ====================================================================== -->
+<section class="slide" data-title="Discovery #1: Closed-Loop Covariate Shift (The Silence Trap)" data-section="Diagnosis #1">
+  <div class="slide-top">
+    <span class="section-pill crimson">09 · Discovery #1 — The Silence Trap</span>
+    <span class="slide-meta">Textbook DAgger covariate shift (Ross et al., 2011) · Why off-policy states fail closed-loop</span>
+  </div>
+  <div class="slide-body">
+    <div>
+      <h2 class="slide-title">Closed-Loop Covariate Shift: The Longer It Stayed Silent, The Less It Fired</h2>
+      <p class="slide-subtitle">Round 0's <em>labels</em> were counterfactual, but its <em>state distribution</em> came from <code>lgrand25</code> — which almost never visited stuck or long-idle states.</p>
+    </div>
+
+    <div class="grid-2-wide-l">
+      <div class="chart-wrap">
+        <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);">Round 1 Live Firing Rate Collapsing as State Drifts Out-of-Distribution (50 Games)</div>
+        <svg viewBox="0 0 580 278" xmlns="http://www.w3.org/2000/svg" aria-label="Round 1 Silence Trap Collapse">
+          <!-- X scale: 0..26% -> x = 168 + pct * 14.5 -->
+          <g stroke="#e2e8f0" stroke-width="1" stroke-dasharray="3,3">
+            <line x1="168" y1="16" x2="168" y2="250"/>
+            <line x1="240.5" y1="16" x2="240.5" y2="250"/>
+            <line x1="313" y1="16" x2="313" y2="250"/>
+            <line x1="385.5" y1="16" x2="385.5" y2="250"/>
+            <line x1="458" y1="16" x2="458" y2="250"/>
+            <line x1="530.5" y1="16" x2="530.5" y2="250"/>
+          </g>
+          <g fill="#64748b" font-size="10.5" text-anchor="middle">
+            <text x="168" y="266">0%</text>
+            <text x="240.5" y="266">5%</text>
+            <text x="313" y="266">10%</text>
+            <text x="385.5" y="266">15%</text>
+            <text x="458" y="266">20%</text>
+            <text x="530.5" y="266">25%</text>
+          </g>
+
+          <g font-size="11.5">
+            <!-- 1. since 1-3: 22.8% -->
+            <text x="160" y="38" text-anchor="end" fill="#065f46" font-weight="700">since_think = 1–3 (in-dist)</text>
+            <rect x="168" y="23" width="330.6" height="21" rx="4" fill="#059669"/>
+            <text x="506" y="38" fill="#065f46" font-weight="800">22.8%</text>
+
+            <!-- 2. since 4-8: 13.7% -->
+            <text x="160" y="72" text-anchor="end" fill="#334155">since_think = 4–8</text>
+            <rect x="168" y="57" width="198.6" height="21" rx="4" fill="#3b82f6"/>
+            <text x="374" y="72" fill="#1e40af" font-weight="700">13.7%</text>
+
+            <!-- 3. since 9-15: 6.5% -->
+            <text x="160" y="106" text-anchor="end" fill="#334155">since_think = 9–15</text>
+            <rect x="168" y="91" width="94.2" height="21" rx="4" fill="#f59e0b"/>
+            <text x="270" y="106" fill="#b45309" font-weight="700">6.5%</text>
+
+            <!-- 4. never: 6.5% -->
+            <text x="160" y="140" text-anchor="end" fill="#b45309" font-weight="700">since_think = never</text>
+            <rect x="168" y="125" width="94.2" height="21" rx="4" fill="#f59e0b"/>
+            <text x="270" y="140" fill="#b45309" font-weight="700">6.5% (42 / 651)</text>
+
+            <!-- 5. stuck_4: 3.6% -->
+            <text x="160" y="174" text-anchor="end" fill="#dc2626" font-weight="700">stuck_4 = True</text>
+            <rect x="168" y="159" width="52.2" height="21" rx="4" fill="#ef4444"/>
+            <text x="228" y="174" fill="#dc2626" font-weight="800">3.6% (14 / 384)</text>
+
+            <!-- 6. gfail & stuck_4: 3.1% -->
+            <text x="160" y="208" text-anchor="end" fill="#dc2626" font-weight="700">gfail &amp; stuck_4</text>
+            <rect x="168" y="193" width="45" height="21" rx="4" fill="#dc2626"/>
+            <text x="220" y="208" fill="#dc2626" font-weight="800">3.1% (10 / 324)</text>
+
+            <!-- 7. since 16+: 1.3% -->
+            <text x="160" y="242" text-anchor="end" fill="#991b1b" font-weight="800">since_think = 16+</text>
+            <rect x="168" y="227" width="18.9" height="21" rx="4" fill="#991b1b"/>
+            <text x="194" y="242" fill="#991b1b" font-weight="800">1.3% (6 / 459) — FROZEN!</text>
+          </g>
+        </svg>
+        <div class="chart-caption">
+          <span>In Round 0's 399 states (<code>lgrand25</code>): only <strong>2/399 (0.5%)</strong> were <code>stuck</code>, <strong>12/399 (3.0%)</strong> had <code>since ≥ 8</code>, <strong>0</strong> had <code>since ≥ 18</code>!</span>
+        </div>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:11px;">
+        <div class="card crimson">
+          <h3>Two Self-Reinforcing Failure Modes</h3>
+          <p><strong>1. The "Never-Woke-Up" Trap (8/50 games, 0.038 avg score):</strong></p>
+          <p>In Round 0, <code>Turns since last think: never | Kept reasoning: no</code> <em>only</em> appeared on turns 0–3 (where thinking hurt). The LoRA memorized that shortcut → once it skipped turns 1–4, the status line stayed <code>never / no</code> forever, locking <code>lglora50</code> at <strong>0 thinks for 25–100 turns</strong> (e.g. <code>L7-S10</code>: 0.000 vs <code>lgrand25</code> 1.000 win).</p>
+          <p style="margin-top:6px;"><strong>2. The "Mid-Game Silence Trap" (e.g. <code>L5-S2</code>):</strong></p>
+          <p>Scored <code>3/8</code> cleanly with 3 early thinks, then missed a parser verb at turn 15 and looped <strong>37 consecutive silent turns</strong> of <em>"That's not a verb I recognise."</em> until loop-death (<code>0.375</code> vs <code>lgrand25</code> 1.000 win).</p>
+        </div>
+
+        <div class="qa-box amber">
+          <div class="qa-tag">Intuitive Analogy</div>
+          <div class="qa-a">Like a self-driving car trained only on centered human lanes: high offline accuracy on centered frames (<code>0.767</code> AUROC), but the instant it drifts onto the gravel shoulder (= enters a silent loop), it hits an unvisited state and freezes instead of steering back.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ====================================================================== -->
+<!-- SLIDE 11: ROUND 2 SOLUTION (DAGGER + PROMPT V2)                        -->
+<!-- ====================================================================== -->
+<section class="slide" data-title="Round 2 Solution: On-Policy DAgger + Prompt v2" data-section="Round 2">
+  <div class="slide-top">
+    <span class="section-pill emerald">10 · Round 2 — On-Policy DAgger &amp; Prompt v2</span>
+    <span class="slide-meta">Zero hand-coded overrides · 388 new on-policy states · 787 total aggregated states</span>
+  </div>
+  <div class="slide-body">
+    <div>
+      <h2 class="slide-title">Fixing the Silence Trap Cleanly: DAgger + Bounded Prompt <code>v2</code></h2>
+      <p class="slide-subtitle">Rather than bolting on heuristic escape rules, we fixed both the <strong>state distribution</strong> and the <strong>status-line representation</strong>.</p>
+    </div>
+
+    <div class="grid-2">
+      <div class="card emerald">
+        <h3>Fix 1 — On-Policy DAgger Collection</h3>
+        <ul>
+          <li><strong>Collector:</strong> Play the exact same 40 training games (<code>L2,4,6,8</code>, seeds 1–10; held-out odd levels untouched) using <strong>Round 1's own <code>lglora50</code></strong> — naturally visiting its exact loops and silent runs!</li>
+          <li><strong>Blind-Spot-Aware Sampling:</strong> Deduplicates by observation, last command, repetition state, and long-idle status so repeated stuck turns aren't discarded, allocating up to 50% of each game's 10 samples to blind spots.</li>
+          <li><strong>Same Causal Oracle:</strong> Runs identical frozen-player <code>K=3</code> <code>THINK</code> vs <code>SKIP</code> forks (<code>H=5</code>, no-think continuation).</li>
+          <li><strong>Dataset Aggregation (R0 + R2 = 787 states):</strong>
+            <div style="margin-top:5px;display:flex;gap:8px;flex-wrap:wrap;">
+              <span class="badge green">idle 6+: 46 → 165 (+2.6×)</span>
+              <span class="badge green">stuck=True: 2 → 19 (+8.5×)</span>
+              <span class="badge blue">627 train / 160 val (seeds 9–10)</span>
+            </div>
+          </li>
+        </ul>
+      </div>
+
+      <div class="card cobalt">
+        <h3>Fix 2 — Shortcut-Free Bounded Prompt <code>v2</code></h3>
+        <p>Removed the two OOD representation traps from the <code>[THINKING GATE]</code> status footer:</p>
+        <div class="code-block"><span class="hl-m">Round 1 prompt (v1) — caused "never" shortcut &amp; OOD integers (22, 44, 95)</span>
+<span class="hl-r">Turn: 27 | Turns since last think: never | Kept reasoning in context: no</span>
+
+<span class="hl-m">Round 2 prompt (v2) — bounded buckets + generic 4-turn repetition cue</span>
+<span class="hl-g">Turn: 27 | Turns since last think: 6+ | Repeating recent commands: yes</span></div>
+        <ul>
+          <li><code>eff_since = turn if since_last_think is None else since_last_think</code> mapped into bounded buckets <code>0-2</code> / <code>3-5</code> / <code>6+</code>.</li>
+          <li><strong>Zero <code>"never"</code> token</strong>, zero <code>"Kept reasoning: no"</code> shortcut, zero unbounded OOD integers.</li>
+          <li><code>Repeating recent commands</code> is 100% game-agnostic (≤2 distinct commands in last 4 turns).</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="qa-box">
+        <div class="qa-tag">Why Not Just Add a Hard Rule?</div>
+        <div class="qa-q">"Why run DAgger instead of adding a hard rule that forces THINK whenever stuck or idle &gt; 6 turns?"</div>
+        <div class="qa-a">We already tested hybrid event+idle/stuck rules in Nov 17 (<code>gfailidle4</code>, <code>gfailstuck4</code>) and proved they merely regress onto the random-gating line — burning extra tokens whenever a repeated command is harmless or unfixable. DAgger teaches the gate <em>contextually</em> when silence/loops actually benefit from thinking, keeping the policy 100% learned.</div>
+      </div>
+      <div class="qa-box emerald">
+        <div class="qa-tag">Dataset Aggregation</div>
+        <div class="qa-q">"Why train on Round 0 + Round 2 together instead of fine-tuning Round 1 on Round 2 only?"</div>
+        <div class="qa-a">Classic DAgger theory (Ross et al., 2011): training only on Round 2's failure-heavy trajectories causes distribution oscillation and forgets normal-play boundaries. Aggregating R0 + R2 (and training fresh from base with the <code>v2</code> prompt) preserves normal-play discrimination while mastering recovery.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ====================================================================== -->
+<!-- SLIDE 12: ROUND 2 OFFLINE VALIDATION                                   -->
+<!-- ====================================================================== -->
+<section class="slide" data-title="Round 2 Offline Validation: 0.868 AUROC & Silence Trap Inverted" data-section="Round 2">
+  <div class="slide-top">
+    <span class="section-pill emerald">11 · Round 2 Offline Validation</span>
+    <span class="slide-meta">Best checkpoint: Epoch 3 · Evaluated separately on R0 val (80) &amp; R2 DAgger val (80)</span>
+  </div>
+  <div class="slide-body">
+    <div>
+      <h2 class="slide-title">Offline Validation: Better on Round 0, 0.868 AUROC on DAgger, Silence Trap Inverted</h2>
+      <p class="slide-subtitle">Adding on-policy DAgger data + prompt <code>v2</code> did not trade off normal-play accuracy — it improved <strong>every</strong> metric on Round 0's exact same validation states too.</p>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <h3>Apples-to-Apples Val Comparison (8 Unseen Games, Seeds 9–10)</h3>
+        <table>
+          <thead><tr><th>Metric</th><th class="num">R1 on R0 Val</th><th class="num">R2 on R0 Val</th><th class="num">R2 on R2 Val</th></tr></thead>
+          <tbody>
+            <tr><td>States (<code>n</code>)</td><td class="num">80</td><td class="num">80</td><td class="num">80</td></tr>
+            <tr class="hl-green"><td>Weighted BCE (↓ better)</td><td class="num">0.6617</td><td class="num pos">0.5576</td><td class="num pos">0.5377</td></tr>
+            <tr class="hl-green"><td>Weighted AUROC (↑)</td><td class="num">0.767</td><td class="num pos">0.791</td><td class="num pos">0.826</td></tr>
+            <tr><td>Unweighted AUROC (↑)</td><td class="num">0.751</td><td class="num">0.734</td><td class="num pos">0.868</td></tr>
+            <tr><td>Pearson <code>r(ΔNorm)</code></td><td class="num">+0.205</td><td class="num pos">+0.251</td><td class="num">+0.156</td></tr>
+            <tr><td>Pearson <code>r(ΔQ)</code></td><td class="num">+0.168</td><td class="num pos">+0.218</td><td class="num">—*</td></tr>
+            <tr class="hl-blue"><td>Top-25% ΔQ Gain (R0)</td><td class="num">+0.0064</td><td class="num pos">+0.0156 (2.4×!)</td><td class="num">—</td></tr>
+          </tbody>
+        </table>
+        <p style="font-size:11.5px;color:var(--muted);margin-top:4px;">*On R2 DAgger val, Always-Think ΔQ is negative (<code>−0.0158</code>, <code>1,345</code> tok/turn) due to harsh pre-cookbook deaths; R2 gate delivers <strong>2.63× Always-Think <code>dNorm</code> gain</strong> at <code>p ≥ 0.50</code> and positive lift at 15% budget.</p>
+      </div>
+
+      <div class="chart-wrap">
+        <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);">Silence Trap Completely Inverted: Firing Rate vs. Idleness Bucket</div>
+        <svg viewBox="0 0 540 258" xmlns="http://www.w3.org/2000/svg" aria-label="Silence Trap Inversion Chart">
+          <!-- Y-axis 0% to 55%: y = 215 - pct * 3.4 -->
+          <g stroke="#e2e8f0" stroke-width="1">
+            <line x1="54" y1="215" x2="515" y2="215"/>
+            <line x1="54" y1="164" x2="515" y2="164"/>
+            <line x1="54" y1="113" x2="515" y2="113"/>
+            <line x1="54" y1="62" x2="515" y2="62"/>
+            <line x1="54" y1="28" x2="515" y2="28"/>
+          </g>
+          <g fill="#64748b" font-size="11" text-anchor="end">
+            <text x="46" y="219">0%</text>
+            <text x="46" y="168">15%</text>
+            <text x="46" y="117">30%</text>
+            <text x="46" y="66">45%</text>
+            <text x="46" y="32">55%</text>
+          </g>
+
+          <!-- Group 1: Low Idle (0-2 / 1-3) -->
+          <rect x="92" y="137.5" width="46" height="77.5" rx="4" fill="#ef4444" opacity="0.85"/>
+          <text x="115" y="131" text-anchor="middle" fill="#dc2626" font-size="11.5" font-weight="700">22.8%</text>
+          <rect x="144" y="140.2" width="46" height="74.8" rx="4" fill="#059669"/>
+          <text x="167" y="134" text-anchor="middle" fill="#065f46" font-size="11.5" font-weight="700">22.0%</text>
+          <text x="141" y="236" text-anchor="middle" fill="#0f172a" font-size="12" font-weight="700">Short Idle (0–2)</text>
+
+          <!-- Group 2: Mid Idle (3-5 / 4-8) -->
+          <rect x="242" y="168.4" width="46" height="46.6" rx="4" fill="#ef4444" opacity="0.85"/>
+          <text x="265" y="162" text-anchor="middle" fill="#dc2626" font-size="11.5" font-weight="700">13.7%</text>
+          <rect x="294" y="91.2" width="46" height="123.8" rx="4" fill="#059669"/>
+          <text x="317" y="84" text-anchor="middle" fill="#065f46" font-size="11.5" font-weight="800">36.4%</text>
+          <text x="291" y="236" text-anchor="middle" fill="#0f172a" font-size="12" font-weight="700">Medium Idle (3–5)</text>
+
+          <!-- Group 3: Long Idle (6+ / 16+) -->
+          <rect x="392" y="210.5" width="46" height="4.5" rx="2" fill="#991b1b"/>
+          <text x="415" y="203" text-anchor="middle" fill="#991b1b" font-size="11.5" font-weight="800">1.3%</text>
+          <rect x="444" y="54.9" width="46" height="160.1" rx="4" fill="#059669"/>
+          <text x="467" y="48" text-anchor="middle" fill="#065f46" font-size="12" font-weight="800">47.1% (50% @ .5)</text>
+          <text x="441" y="236" text-anchor="middle" fill="#0f172a" font-size="12" font-weight="700">Long Idle (6+ / 16+)</text>
+
+          <!-- Trend arrows -->
+          <path d="M 115 120 Q 265 150 415 190" fill="none" stroke="#dc2626" stroke-width="1.8" stroke-dasharray="4,3"/>
+          <path d="M 167 122 Q 317 70 467 36" fill="none" stroke="#059669" stroke-width="2" stroke-dasharray="4,3"/>
+
+          <!-- Legend -->
+          <rect x="64" y="8" width="12" height="12" rx="2" fill="#ef4444"/>
+          <text x="82" y="18" fill="#334155" font-size="11" font-weight="600">Round 1 (collapsed with idleness)</text>
+          <rect x="285" y="8" width="12" height="12" rx="2" fill="#059669"/>
+          <text x="303" y="18" fill="#334155" font-size="11" font-weight="600">Round 2 DAgger (monotonic climb, p≥0.57)</text>
+        </svg>
+        <div class="chart-caption">
+          <span>Calibrated operating points from validation quantiles: <code>lglora65</code> (ultra-frugal) · <code>lglora50</code> (balanced) · <code>lglora35</code> (~25% budget)</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="qa-box">
+      <div class="qa-tag">Is Prompt v2's Repetition Cue Doing All the Work?</div>
+      <div class="qa-a">
+        <strong>No.</strong> On Round 0's 80 validation states (where only <strong>0.5%</strong> of states are stuck!), Round 2 still beat Round 1 across the board (<code>wBCE 0.662 → 0.558</code>, <code>wAUROC 0.767 → 0.791</code>, <code>r(dN) +0.205 → +0.251</code>, and <strong>2.4× higher top-25% gain</strong>). Doubling training coverage + removing the <code>never</code> shortcut genuinely improved semantic gating.
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ====================================================================== -->
+<!-- SLIDE 13: ROUND 2 LIVE HELD-OUT RESULTS & PARETO FRONTIER              -->
+<!-- ====================================================================== -->
+<section class="slide" data-title="Round 2 Live Held-Out Results & Pareto Frontier" data-section="Round 2">
+  <div class="slide-top">
+    <span class="section-pill emerald">12 · Round 2 Live Held-Out Evaluation</span>
+    <span class="slide-meta">50 completely unseen games/mode (Cooking L1, 3, 5, 7, 9 · seeds 1–10)</span>
+  </div>
+  <div class="slide-body">
+    <div>
+      <h2 class="slide-title">Live Results: <code>R2 lglora35</code> Jumps +0.102 &amp; Dominates the Low-to-Mid Token Frontier</h2>
+      <p class="slide-subtitle">Hover over points on the Pareto chart to inspect exact metrics. <code>R2 lglora35</code> uses <strong>30% fewer tokens than <code>lgrand25</code></strong> at the exact same firing rate and <strong>7.4× fewer tokens than <code>e1</code></strong> with 2.3× the win rate.</p>
+    </div>
+
+    <div class="grid-2-wide-l">
+      <div class="chart-wrap" id="pareto-wrap">
+        <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);">Pareto Frontier: Mean Generated Tokens/Game (log scale) vs. Held-Out Norm Score</div>
+        <div class="svg-tooltip" id="pareto-tip"></div>
+        <svg viewBox="0 0 600 325" xmlns="http://www.w3.org/2000/svg" id="pareto-svg" aria-label="Pareto Frontier Scatter Plot">
+          <!-- Log X-axis: 400 to 50000 -> x = 58 + (log10(tok) - log10(400)) / (log10(50000)-log10(400)) * 516 -->
+          <!-- log10(400)=2.602, log10(50000)=4.699, span=2.097 -->
+          <!-- Y-axis: 0.24 to 0.64 -> y = 278 - (score - 0.24) / 0.40 * 246 -->
+          <g stroke="#e2e8f0" stroke-width="1">
+            <line x1="58" y1="278" x2="574" y2="278"/>
+            <line x1="58" y1="216.5" x2="574" y2="216.5"/>
+            <line x1="58" y1="155" x2="574" y2="155"/>
+            <line x1="58" y1="93.5" x2="574" y2="93.5"/>
+            <line x1="58" y1="32" x2="574" y2="32"/>
+            <!-- X grid: 500(82), 1k(156), 2k(230), 5k(328), 10k(402), 20k(476), 45k(563) -->
+            <line x1="156" y1="32" x2="156" y2="278" stroke-dasharray="3,3"/>
+            <line x1="230" y1="32" x2="230" y2="278" stroke-dasharray="3,3"/>
+            <line x1="328" y1="32" x2="328" y2="278" stroke-dasharray="3,3"/>
+            <line x1="402" y1="32" x2="402" y2="278" stroke-dasharray="3,3"/>
+            <line x1="476" y1="32" x2="476" y2="278" stroke-dasharray="3,3"/>
+            <line x1="563" y1="32" x2="563" y2="278" stroke-dasharray="3,3"/>
+          </g>
+          <g fill="#64748b" font-size="11" text-anchor="end">
+            <text x="50" y="282">0.24</text>
+            <text x="50" y="220">0.34</text>
+            <text x="50" y="159">0.44</text>
+            <text x="50" y="97">0.54</text>
+            <text x="50" y="36">0.64</text>
+          </g>
+          <g fill="#64748b" font-size="11" text-anchor="middle">
+            <text x="82" y="295">500</text>
+            <text x="156" y="295">1k</text>
+            <text x="230" y="295">2k</text>
+            <text x="328" y="295">5k</text>
+            <text x="402" y="295">10k</text>
+            <text x="476" y="295">20k</text>
+            <text x="563" y="295">45k</text>
+            <text x="316" y="316" font-weight="700" fill="#334155">Mean Generated Tokens / Game (log scale)</text>
+          </g>
+
+          <!-- Pareto Frontier Polyline: 0 (71,256.5) -> R2-65 (224,207.3) -> R1-50 (260,163.6) -> R2-50 (288,150.7) -> R2-35 (345,100.9) -> lgrand25 (382,88.0) -> lr4 (410,56.0) -->
+          <path d="M 71 256.5 L 224 207.3 L 288 150.7 L 345 100.9 L 382 88.0 L 410 56.0"
+                fill="none" stroke="#059669" stroke-width="2.5" stroke-dasharray="6,3" opacity="0.8"/>
+
+          <!-- Always-Think horizontal dashed line (0.545 -> y=90.4) -->
+          <line x1="58" y1="90.4" x2="559" y2="90.4" stroke="#94a3b8" stroke-width="1.2" stroke-dasharray="3,4"/>
+
+          <!-- Data points (interactive class="pt") -->
+          <!-- 0: tok 452 (x=71), score 0.275 (y=256.5) -->
+          <g class="pt" data-name="CoT / 0 (Never Think)" data-info="Score: 0.275 · Win: 10% · Loop: 52% · Tok: 452">
+            <circle cx="71" cy="256.5" r="6" fill="#64748b" stroke="#fff" stroke-width="1.5"/>
+            <text x="81" y="261" fill="#475569" font-size="11" font-weight="700">0 (0.275)</text>
+          </g>
+
+          <!-- R2 lglora65: tok 1890 (x=224), score 0.355 (y=207.3) -->
+          <g class="pt" data-name="R2 lglora65" data-info="Score: 0.355 · Win: 18% · Fire: 3.8% · Tok: 1,890">
+            <circle cx="224" cy="207.3" r="6.5" fill="#10b981" stroke="#fff" stroke-width="1.5"/>
+            <text x="224" y="224" text-anchor="middle" fill="#065f46" font-size="10.5" font-weight="700">R2-65</text>
+          </g>
+
+          <!-- R1 lglora50: tok 2649 (x=260), score 0.426 (y=163.6) -->
+          <g class="pt" data-name="R1 lglora50 (Off-Policy)" data-info="Score: 0.426 · Win: 20% · Loop: 34% · Fire: 10.2% · Tok: 2,649">
+            <circle cx="260" cy="163.6" r="6.5" fill="#f59e0b" stroke="#fff" stroke-width="1.5"/>
+            <text x="249" y="154" text-anchor="end" fill="#b45309" font-size="10.5" font-weight="700">R1-50 (0.426)</text>
+          </g>
+
+          <!-- R2 lglora50: tok 3433 (x=288), score 0.447 (y=150.7) -->
+          <g class="pt" data-name="R2 lglora50 (DAgger)" data-info="Score: 0.447 · Win: 20% · Fire: 12.9% · Tok: 3,433">
+            <circle cx="288" cy="150.7" r="7" fill="#10b981" stroke="#fff" stroke-width="1.5"/>
+            <text x="285" y="139" text-anchor="end" fill="#065f46" font-size="11" font-weight="700">R2-50 (0.447)</text>
+          </g>
+
+          <!-- lgfail: tok 4376 (x=314), score 0.406 (y=175.9) -->
+          <g class="pt" data-name="lgfail (Rule Gate)" data-info="Score: 0.406 · Win: 26% · Loop: 22% · Fire: 20.9% · Tok: 4,376">
+            <circle cx="314" cy="175.9" r="6" fill="#dc2626" stroke="#fff" stroke-width="1.5"/>
+            <text x="323" y="185" fill="#dc2626" font-size="11" font-weight="700">lgfail (0.406)</text>
+          </g>
+
+          <!-- R2 lglora35: tok 5865 (x=345), score 0.528 (y=100.9) -->
+          <g class="pt" data-name="★ R2 lglora35 (Best Gate-LoRA)" data-info="Score: 0.528 · Win: 28% · Loop: 20% · Fire: 24.7% · Tok: 5,865 · #1 on in-horizon games (0.667)!">
+            <circle cx="345" cy="100.9" r="9.5" fill="#059669" stroke="#ffffff" stroke-width="2.5"/>
+            <text x="333" y="92" text-anchor="end" fill="#065f46" font-size="12" font-weight="800">★ R2 lglora35 (0.528)</text>
+          </g>
+
+          <!-- lgrand25: tok 8323 (x=382), score 0.549 (y=88.0) -->
+          <g class="pt" data-name="lgrand25 (Random 25%)" data-info="Score: 0.549 · Win: 34% · Loop: 10% · Fire: 25.4% · Tok: 8,323 (+42% tok vs R2-35)">
+            <circle cx="382" cy="88.0" r="6.5" fill="#2563eb" stroke="#fff" stroke-width="1.5"/>
+            <text x="392" y="84" fill="#1e40af" font-size="11" font-weight="700">lgrand25</text>
+          </g>
+
+          <!-- lsr4: tok 9490 (x=396), score 0.508 (y=113.2) -->
+          <g class="pt" data-name="lsr4 (Summary Memory)" data-info="Score: 0.508 · Win: 28% · Loop: 0% · Fire: 24.0% · Tok: 9,490">
+            <circle cx="396" cy="113.2" r="6" fill="#7c3aed" stroke="#fff" stroke-width="1.5"/>
+            <text x="405" y="122" fill="#6d28d9" font-size="11" font-weight="600">lsr4 (0.508)</text>
+          </g>
+
+          <!-- lr4: tok 10741 (x=410), score 0.601 (y=56.0) -->
+          <g class="pt" data-name="lr4 (Every-4 + Memory)" data-info="Score: 0.601 · Win: 32% · Loop: 0% · Fire: 22.8% · Tok: 10,741">
+            <circle cx="410" cy="56.0" r="7.5" fill="#1d4ed8" stroke="#fff" stroke-width="1.8"/>
+            <text x="421" y="54" fill="#1e3a8a" font-size="12" font-weight="800">lr4 (0.601)</text>
+          </g>
+
+          <!-- er4: tok 14631 (x=443), score 0.428 (y=162.4) -->
+          <g class="pt" data-name="er4 (Every-4 Ephemeral)" data-info="Score: 0.428 · Win: 14% · Loop: 4% · Fire: 23.8% · Tok: 14,631">
+            <circle cx="443" cy="162.4" r="6" fill="#94a3b8" stroke="#fff" stroke-width="1.5"/>
+            <text x="453" y="166" fill="#64748b" font-size="11" font-weight="700">er4 (0.428)</text>
+          </g>
+
+          <!-- e1: tok 43550 (x=559), score 0.545 (y=90.4) -->
+          <g class="pt" data-name="CoT / e1 (Always Think)" data-info="Score: 0.545 · Win: 12% · Fire: 97.7% · Tok: 43,550 (7.4× R2-35!)">
+            <circle cx="559" cy="90.4" r="7" fill="#dc2626" stroke="#fff" stroke-width="1.5"/>
+            <text x="559" y="77" text-anchor="middle" fill="#b91c1c" font-size="11.5" font-weight="800">e1 (43.6k, 12% win)</text>
+          </g>
+
+          <!-- Annotation arrow R2-35 -> lgrand25 -->
+          <text x="345" y="128" text-anchor="middle" fill="#065f46" font-size="10.2" font-weight="700">−30% tok vs lgrand25</text>
+          <text x="345" y="140" text-anchor="middle" fill="#065f46" font-size="10.2">at same 25% fire!</text>
+        </svg>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:10px;">
+        <div class="card" style="padding:12px 14px;">
+          <h3>Held-Out Summary (50 Games/Mode)</h3>
+          <table style="font-size:11.6px;">
+            <thead><tr><th>Mode</th><th class="num">Norm</th><th class="num">Win</th><th class="num">Loop</th><th class="num">Fire</th><th class="num">Tok</th></tr></thead>
+            <tbody>
+              <tr><td><code>0</code></td><td class="num">0.275</td><td class="num">10%</td><td class="num">52%</td><td class="num">0%</td><td class="num">0.5k</td></tr>
+              <tr><td><code>R2 lglora65</code></td><td class="num">0.355</td><td class="num">18%</td><td class="num">32%</td><td class="num">3.8%</td><td class="num">1.9k</td></tr>
+              <tr><td><code>R1 lglora50</code></td><td class="num">0.426</td><td class="num">20%</td><td class="num">34%</td><td class="num">10.2%</td><td class="num">2.6k</td></tr>
+              <tr class="hl-green"><td><code>R2 lglora50</code></td><td class="num">0.447</td><td class="num">20%</td><td class="num">36%</td><td class="num">12.9%</td><td class="num">3.4k</td></tr>
+              <tr><td><code>lgfail</code></td><td class="num">0.406</td><td class="num">26%</td><td class="num">22%</td><td class="num">20.9%</td><td class="num">4.4k</td></tr>
+              <tr class="hl-blue"><td><strong>R2 lglora35</strong></td><td class="num"><strong>0.528</strong></td><td class="num"><strong>28%</strong></td><td class="num">20%</td><td class="num">24.7%</td><td class="num"><strong>5.9k</strong></td></tr>
+              <tr><td><code>lgrand25</code></td><td class="num">0.549</td><td class="num">34%</td><td class="num">10%</td><td class="num">25.4%</td><td class="num">8.3k</td></tr>
+              <tr><td><code>lsr4</code></td><td class="num">0.508</td><td class="num">28%</td><td class="num">0%</td><td class="num">24.0%</td><td class="num">9.5k</td></tr>
+              <tr><td><code>lr4</code></td><td class="num">0.601</td><td class="num">32%</td><td class="num">0%</td><td class="num">22.8%</td><td class="num">10.7k</td></tr>
+              <tr><td><code>e1</code></td><td class="num">0.545</td><td class="num">12%</td><td class="num">0%</td><td class="num">97.7%</td><td class="num">43.6k</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div class="qa-box emerald" style="padding:10px 13px;">
+          <div class="qa-tag">Statistical Significance &amp; Threshold Choice</div>
+          <div class="qa-a">
+            <code>R2 lglora35</code> significantly beats <code>R1 lglora50</code> (<code>+0.102</code>, 95% CI <code>[+0.005, +0.203]</code>, <strong>P(&gt;0)=0.980</strong>) &amp; <code>lgfail</code> (<code>+0.122</code>, <strong>P(&gt;0)=0.979</strong>). Sweeping <code>T=35</code> matches <code>lgrand25</code>'s 25% firing budget using the <em>same</em> adapter — revealing <strong>−30% token cost</strong> because the gate skips 1,370-tok thoughts outside the kitchen!
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ====================================================================== -->
+<!-- SLIDE 14: DISCOVERY #2 — MYOPIC HORIZON BIAS (H=5)                     -->
+<!-- ====================================================================== -->
+<section class="slide" data-title="Discovery #2: Myopic Horizon Bias (H=5) Explains 100% of the Gap" data-section="Diagnosis #2">
+  <div class="slide-top">
+    <span class="section-pill crimson">13 · Discovery #2 — Myopic Horizon Bias (H=5)</span>
+    <span class="slide-meta">The smoking-gun split: 39 in-horizon games vs. 11 pre-cookbook navigation games</span>
+  </div>
+  <div class="slide-body">
+    <div>
+      <h2 class="slide-title">100% of the Gap to <code>lr4</code> Comes from 11 Pre-Cookbook Games</h2>
+      <p class="slide-subtitle">Once the agent reaches the cookbook (where rewards arrive within 5 steps), <strong><code>R2 lglora35</code> beats EVERY baseline in the benchmark — including <code>lr4</code>!</strong></p>
+    </div>
+
+    <div class="grid-2-wide-l">
+      <div class="chart-wrap">
+        <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);">Held-Out Norm Score Split by Whether <code>R2 lglora35</code> Reached the Cookbook</div>
+        <svg viewBox="0 0 580 285" xmlns="http://www.w3.org/2000/svg" aria-label="Cookbook Split Chart">
+          <!-- Y-axis 0.0 to 0.75: y = 236 - score * 270 -->
+          <g stroke="#e2e8f0" stroke-width="1">
+            <line x1="52" y1="236" x2="555" y2="236"/>
+            <line x1="52" y1="182" x2="555" y2="182"/>
+            <line x1="52" y1="128" x2="555" y2="128"/>
+            <line x1="52" y1="74" x2="555" y2="74"/>
+            <line x1="52" y1="33.5" x2="555" y2="33.5"/>
+          </g>
+          <g fill="#64748b" font-size="11" text-anchor="end">
+            <text x="44" y="240">0.00</text>
+            <text x="44" y="186">0.20</text>
+            <text x="44" y="132">0.40</text>
+            <text x="44" y="78">0.60</text>
+            <text x="44" y="38">0.75</text>
+          </g>
+
+          <!-- Divider between two panels -->
+          <line x1="312" y1="20" x2="312" y2="262" stroke="#cbd5e1" stroke-width="1.5" stroke-dasharray="5,4"/>
+          <text x="182" y="20" text-anchor="middle" fill="#065f46" font-size="12.5" font-weight="800">39 Games w/ Cookbook (In-Horizon ≤5 steps)</text>
+          <text x="438" y="20" text-anchor="middle" fill="#991b1b" font-size="12.5" font-weight="800">11 Games No-Cookbook (&gt;5-step Nav)</text>
+
+          <!-- LEFT PANEL (39 games): R2-35=0.667, lr4=0.638, lgrand25=0.610, lsr4=0.526, R1-50=0.516 -->
+          <rect x="66" y="55.9" width="40" height="180.1" rx="4" fill="#059669"/>
+          <text x="86" y="48" text-anchor="middle" fill="#065f46" font-size="11.5" font-weight="800">0.667</text>
+          <text x="86" y="253" text-anchor="middle" fill="#065f46" font-size="10.5" font-weight="800">R2-35</text>
+          <text x="86" y="266" text-anchor="middle" fill="#059669" font-size="9.5">7.1k · #1</text>
+
+          <rect x="115" y="63.7" width="40" height="172.3" rx="4" fill="#2563eb"/>
+          <text x="135" y="56" text-anchor="middle" fill="#1e40af" font-size="11" font-weight="700">0.638</text>
+          <text x="135" y="253" text-anchor="middle" fill="#334155" font-size="10.5" font-weight="600">lr4</text>
+          <text x="135" y="266" text-anchor="middle" fill="#64748b" font-size="9.5">7.6k</text>
+
+          <rect x="164" y="71.3" width="40" height="164.7" rx="4" fill="#60a5fa"/>
+          <text x="184" y="64" text-anchor="middle" fill="#1e40af" font-size="11" font-weight="600">0.610</text>
+          <text x="184" y="253" text-anchor="middle" fill="#334155" font-size="10.5">rand25</text>
+          <text x="184" y="266" text-anchor="middle" fill="#64748b" font-size="9.5">6.2k</text>
+
+          <rect x="213" y="94.0" width="40" height="142.0" rx="4" fill="#a78bfa"/>
+          <text x="233" y="87" text-anchor="middle" fill="#6d28d9" font-size="11">0.526</text>
+          <text x="233" y="253" text-anchor="middle" fill="#334155" font-size="10.5">lsr4</text>
+          <text x="233" y="266" text-anchor="middle" fill="#64748b" font-size="9.5">7.1k</text>
+
+          <rect x="262" y="96.7" width="40" height="139.3" rx="4" fill="#fbbf24"/>
+          <text x="282" y="90" text-anchor="middle" fill="#b45309" font-size="11">0.516</text>
+          <text x="282" y="253" text-anchor="middle" fill="#334155" font-size="10.5">R1-50</text>
+          <text x="282" y="266" text-anchor="middle" fill="#64748b" font-size="9.5">3.2k</text>
+
+          <!-- RIGHT PANEL (11 games): R2-35=0.035, lr4=0.466, lgrand25=0.335, lsr4=0.444, R1-50=0.105 -->
+          <rect x="330" y="226.5" width="40" height="9.5" rx="2" fill="#dc2626"/>
+          <text x="350" y="219" text-anchor="middle" fill="#dc2626" font-size="12" font-weight="800">0.035</text>
+          <text x="350" y="253" text-anchor="middle" fill="#dc2626" font-size="10.5" font-weight="800">R2-35</text>
+          <text x="350" y="266" text-anchor="middle" fill="#dc2626" font-size="9.5">1.6k · 0%</text>
+
+          <rect x="379" y="110.2" width="40" height="125.8" rx="4" fill="#2563eb"/>
+          <text x="399" y="103" text-anchor="middle" fill="#1e40af" font-size="11.5" font-weight="800">0.466</text>
+          <text x="399" y="253" text-anchor="middle" fill="#334155" font-size="10.5" font-weight="600">lr4</text>
+          <text x="399" y="266" text-anchor="middle" fill="#64748b" font-size="9.5">21.8k</text>
+
+          <rect x="428" y="145.6" width="40" height="90.4" rx="4" fill="#60a5fa"/>
+          <text x="448" y="139" text-anchor="middle" fill="#1e40af" font-size="11">0.335</text>
+          <text x="448" y="253" text-anchor="middle" fill="#334155" font-size="10.5">rand25</text>
+          <text x="448" y="266" text-anchor="middle" fill="#64748b" font-size="9.5">16.0k</text>
+
+          <rect x="477" y="116.1" width="40" height="119.9" rx="4" fill="#a78bfa"/>
+          <text x="497" y="109" text-anchor="middle" fill="#6d28d9" font-size="11">0.444</text>
+          <text x="497" y="253" text-anchor="middle" fill="#334155" font-size="10.5">lsr4</text>
+          <text x="497" y="266" text-anchor="middle" fill="#64748b" font-size="9.5">18.0k</text>
+
+          <rect x="526" y="207.7" width="36" height="28.3" rx="3" fill="#fbbf24"/>
+          <text x="544" y="201" text-anchor="middle" fill="#b45309" font-size="10.5">0.105</text>
+          <text x="544" y="253" text-anchor="middle" fill="#334155" font-size="10">R1-50</text>
+          <text x="544" y="266" text-anchor="middle" fill="#64748b" font-size="9.5">0.8k</text>
+        </svg>
+      </div>
+
+      <div style="display:flex;flex-direction:column;gap:12px;">
+        <div class="card crimson">
+          <h3>Why Did This Happen? (Mathematical Cause)</h3>
+          <ul>
+            <li>In hard levels (<code>L5, L7, L9</code>), the agent often spawns 3–5 rooms away from the kitchen.</li>
+            <li>Finding the kitchen → reading the cookbook → collecting an ingredient → scoring <strong>1 point</strong> takes <strong>10–25 turns</strong> — strictly beyond our counterfactual horizon <strong>H = 5</strong>!</li>
+            <li>So in our H=5 oracle: <code>R_THINK = 0</code>, <code>R_SKIP = 0</code>, minus token penalty <code>−0.015 × 1.1k</code> → <strong>utility &lt; 0</strong>!</li>
+            <li>Across Round 0 + Round 2, <strong>91% of all <code>saw_cookbook=False</code> states (183/201)</strong> — and ~97% when outside the kitchen — were labeled <strong><code>NO</code></strong>!</li>
+          </ul>
+        </div>
+
+        <div class="qa-box emerald">
+          <div class="qa-tag">The Deepest Scientific Insight of the Week</div>
+          <div class="qa-a">
+            <strong>The Gate-LoRA did not fail to learn — it learned the H=5 oracle too faithfully!</strong> Whenever reward feedback lies within H=5 (78% of games), Gate-LoRA is already <strong>#1 overall</strong> (<code>0.667</code> vs <code>lr4</code> <code>0.638</code> at fewer tokens). Fixing the remaining 22% requires <strong>full-episode credit assignment</strong>, not more H=5 data.
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ====================================================================== -->
+<!-- SLIDE 15: ROUND 2.5 — HINDSIGHT COUNTERFACTUAL BACKTRACKING            -->
+<!-- ====================================================================== -->
+<section class="slide" data-title="Round 2.5: Hindsight Counterfactual Backtracking" data-section="Round 2.5">
+  <div class="slide-top">
+    <span class="section-pill violet">14 · Round 2.5 — Hindsight Counterfactual Backtracking</span>
+    <span class="slide-meta">Implemented &amp; verified · Cures H=5 myopia before Round 3</span>
+  </div>
+  <div class="slide-body">
+    <div>
+      <h2 class="slide-title">Round 2.5: Finding the Exact Tipping Point <em>t*</em> via Batched Binary Search</h2>
+      <p class="slide-subtitle">Instead of running expensive 25-step rollouts on every turn, we work <strong>backwards from actual looped/stalled failures</strong> under <code>lglora35</code> itself.</p>
+    </div>
+
+    <div class="chart-wrap">
+      <svg viewBox="0 0 1120 220" xmlns="http://www.w3.org/2000/svg" aria-label="Hindsight Backtracking Algorithm">
+        <defs>
+          <marker id="a3-v" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1L10 5L0 9Z" fill="#7c3aed"/></marker>
+          <marker id="a3-g" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1L10 5L0 9Z" fill="#059669"/></marker>
+          <marker id="a3-r" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 1L10 5L0 9Z" fill="#dc2626"/></marker>
+        </defs>
+
+        <!-- Episode Timeline -->
+        <text x="20" y="24" fill="#0f172a" font-size="12.5" font-weight="800">Failed / Stalled Training Game under R2 lglora35 (Wave of 10 games — KV prefix cache hot!)</text>
+        <line x1="36" y1="62" x2="1060" y2="62" stroke="#cbd5e1" stroke-width="5" stroke-linecap="round"/>
+        <!-- Normal exploring segment -->
+        <line x1="36" y1="62" x2="540" y2="62" stroke="#64748b" stroke-width="5" stroke-linecap="round"/>
+        <!-- Loop segment -->
+        <line x1="540" y1="62" x2="1060" y2="62" stroke="#ef4444" stroke-width="6" stroke-linecap="round"/>
+
+        <!-- Turn markers -->
+        <circle cx="36" cy="62" r="6" fill="#0f172a"/>
+        <text x="36" y="47" text-anchor="middle" fill="#475569" font-size="11" font-weight="700">t = 0</text>
+
+        <!-- t* optimal tipping point -->
+        <circle cx="340" cy="62" r="8" fill="#059669" stroke="#fff" stroke-width="2"/>
+        <text x="340" y="45" text-anchor="middle" fill="#065f46" font-size="12" font-weight="800">t* (latest rescue)</text>
+
+        <!-- t_loop_start -->
+        <circle cx="540" cy="62" r="8" fill="#7c3aed" stroke="#fff" stroke-width="2"/>
+        <text x="540" y="45" text-anchor="middle" fill="#6d28d9" font-size="12" font-weight="800">t_loop_start (entry)</text>
+
+        <!-- Loop death T -->
+        <circle cx="1060" cy="62" r="7" fill="#dc2626"/>
+        <text x="1060" y="45" text-anchor="end" fill="#dc2626" font-size="11.5" font-weight="800">T (loop death / 0-score stall)</text>
+
+        <!-- Round 0 probe arrow -->
+        <path d="M 540 72 L 540 116" fill="none" stroke="#7c3aed" stroke-width="2.2" marker-end="url(#a3-v)"/>
+        <rect x="440" y="120" width="295" height="86" rx="10" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.8"/>
+        <text x="454" y="140" fill="#5b21b6" font-size="12" font-weight="800">Round 0: Probe t_loop_start First!</text>
+        <text x="454" y="158" fill="#334155" font-size="11">Force THINK at t_loop_start, continue full episode</text>
+        <text x="454" y="174" fill="#334155" font-size="11">under lglora35 (K=2). If Δnorm ≥ +0.15 →</text>
+        <text x="454" y="192" fill="#059669" font-size="11.5" font-weight="800">RESCUED in 1 round! (most wandering loops)</text>
+
+        <!-- Rounds 1..5 Binary Search arrow -->
+        <path d="M 440 162 C 385 162, 340 135, 340 76" fill="none" stroke="#059669" stroke-width="2.2" stroke-dasharray="5,3" marker-end="url(#a3-g)"/>
+        <rect x="20" y="120" width="380" height="86" rx="10" fill="#ecfdf5" stroke="#059669" stroke-width="1.8"/>
+        <text x="34" y="140" fill="#065f46" font-size="12" font-weight="800">Rounds 1..5: Parallel Binary Search [0, t_loop_start−1]</text>
+        <text x="34" y="158" fill="#334155" font-size="11">Only runs if t_loop_start FAILED (earlier irreversible mistake).</text>
+        <text x="34" y="174" fill="#334155" font-size="11">Finds the LATEST turn t* where 1 forced THINK rescues the game.</text>
+        <text x="34" y="192" fill="#065f46" font-size="11.5" font-weight="800">Emit ONLY rescued t* as a clean YES training state</text>
+
+        <!-- Clean Filtering Box -->
+        <rect x="765" y="120" width="335" height="86" rx="10" fill="#fef2f2" stroke="#fca5a5" stroke-width="1.5"/>
+        <text x="780" y="140" fill="#991b1b" font-size="12" font-weight="800">Zero Poisoned NO Labels (Strict Filtering)</text>
+        <text x="780" y="158" fill="#334155" font-size="11">• Too-late FAIL probes (t &gt; t*): DROPPED</text>
+        <text x="780" y="174" fill="#334155" font-size="11">• Unrescuable games (base model too weak): DROPPED</text>
+        <text x="780" y="192" fill="#475569" font-size="11">• Mixed w/ R0 + R2 (weight 1.5) → keeps −30% tok savings!</text>
+      </svg>
+    </div>
+
+    <div class="grid-3">
+      <div class="qa-box">
+        <div class="qa-tag">Why Not Simply Increase H = 5 → 25?</div>
+        <div class="qa-a">1) 5× more rollout tokens on every single state (even easy ones). 2) Rolling out 25 steps without thinking still fails because a real episode needs <em>subsequent</em> thinks after finding the kitchen! Continuing under <strong><code>lglora35</code> itself</strong> solves both.</div>
+      </div>
+      <div class="qa-box emerald">
+        <div class="qa-tag">Why Drop Too-Late FAIL Probes?</div>
+        <div class="qa-a">If forcing THINK at <code>t=40</code> fails because the agent already ate a key ingredient at <code>t=18</code>, labeling <code>t=40</code> as <code>NO</code> would teach the gate to stay silent during hopeless crises. Emitting <strong>only</strong> rescued <code>t*</code> keeps labels 100% clean.</div>
+      </div>
+      <div class="qa-box amber">
+        <div class="qa-tag">Won't YES-Only Data Make It Over-Fire?</div>
+        <div class="qa-a">No — the ~30–60 rescued states are mixed into the 787-state R0+R2 pool (<code>73%</code> negative!) with a tunable <strong>1.5× rescue weight</strong>, plus optional symmetric <code>THINK→SKIP</code> pruning on winning games if needed.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ====================================================================== -->
+<!-- SLIDE 16: ENGINEERING & SYSTEMS DEEP-DIVE                              -->
+<!-- ====================================================================== -->
+<section class="slide" data-title="Engineering, Compute Budget & Verification" data-section="Systems & Rigor">
+  <div class="slide-top">
+    <span class="section-pill">15 · Engineering &amp; Compute Deep-Dive</span>
+    <span class="slide-meta">KV-cache locality · Faithful continuation warm-up · Automated regression suite</span>
+  </div>
+  <div class="slide-body">
+    <div>
+      <h2 class="slide-title">Under the Hood: Making Full-Episode Counterfactuals Fast &amp; Bug-Free</h2>
+      <p class="slide-subtitle">Key systems choices that keep multi-thousand-rollout counterfactual pipelines tractable on a single 24 GB GPU.</p>
+    </div>
+
+    <div class="grid-2">
+      <div class="card cobalt">
+        <h3>Systems Optimizations</h3>
+        <ul>
+          <li><strong>Wave-Batched KV-Prefix Locality (waves of 10 games):</strong> Playing all 80 games first would evict early games from vLLM's Automatic Prefix Cache before backtracking starts. Processing in waves of 10 keeps the exact 5k–15k prompt prefixes hot in VRAM for immediate Round 0 &amp; binary search forks.</li>
+          <li><strong>Smart Loop-Entry Detection:</strong> Jumping straight to loop entry (first repeated-command turn or first room revisit in 0-score wandering stalls) instead of the final turn resolves most wandering loops in <strong>1 single round</strong> instead of 5 binary-search rounds.</li>
+          <li><strong>Faithful Continuation State Warm-up:</strong> When continuing a forked episode under <code>lglora35</code> after a forced step-0 think, we replay the exact turn index, last-think turn, and recent-command history onto the gate so its status cue matches live play identically.</li>
+          <li><strong>Step-0 Token Cost Attribution:</strong> Each rescued state records only the step-0 thinking token count (not full-episode tokens) so the <code>λ = 0.015</code> penalty evaluates the exact single-turn thinking decision.</li>
+        </ul>
+      </div>
+
+      <div class="card emerald">
+        <h3>Compute Footprint &amp; Verification</h3>
+        <table>
+          <thead><tr><th>Stage</th><th>Hardware</th><th class="num">Wall Time</th><th>Artifact</th></tr></thead>
+          <tbody>
+            <tr><td>Round 0 (399 states, 2.4k forks)</td><td>RTX 4090 / L4</td><td class="num">~25m / 3h</td><td>399 counterfactual states</td></tr>
+            <tr><td>Round 1 QLoRA (319 tr, 4 ep)</td><td>1× L4 24 GB</td><td class="num">38 min</td><td>Gate-LoRA v1</td></tr>
+            <tr><td>Round 2 DAgger (388 states)</td><td>1× L4 24 GB</td><td class="num">3.3 hours</td><td>388 on-policy states</td></tr>
+            <tr><td>Round 2 QLoRA (627 tr, 4 ep)</td><td>1× L4 24 GB</td><td class="num">68 min</td><td>Gate-LoRA v2</td></tr>
+            <tr class="hl-blue"><td><strong>R2.5 Pilot (≤8 backtracked)</strong></td><td>1× L4 / 4090</td><td class="num"><strong>~5–8 min</strong></td><td>Resumable per game</td></tr>
+          </tbody>
+        </table>
+        <div style="margin-top:8px;padding:10px 12px;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;font-size:12.5px;color:#065f46;">
+          <strong>Verified Before GPU Spend:</strong><br>
+          Full automated test suite verifies loop-entry detection, exact binary-search tipping point recovery, zero poisoned <code>NO</code> labels, continuation state warm-up, and per-game resumability locally.
+        </div>
+      </div>
+    </div>
+
+    <div class="qa-box">
+      <div class="qa-tag">Two-Stage Resumable Execution</div>
+      <div class="qa-a">Because backtracking saves progress per game, we run a <strong>5–8 minute pilot on up to 8 looped/stalled games</strong> first to verify Round-0 vs binary-search rescue rates and wall-clock speed. Every game completed during the pilot is automatically reused by the full 80-game harvest.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ====================================================================== -->
+<!-- SLIDE 17: ANTICIPATED COMMITTEE Q&A                                    -->
+<!-- ====================================================================== -->
+<section class="slide" data-title="Key Questions & Empirical Evidence" data-section="Discussion">
+  <div class="slide-top">
+    <span class="section-pill amber">16 · Key Questions &amp; Evidence</span>
+    <span class="slide-meta">Methodological &amp; empirical design choices</span>
+  </div>
+  <div class="slide-body">
+    <div>
+      <h2 class="slide-title">Key Questions &amp; Empirical Evidence</h2>
+    </div>
+
+    <div class="grid-3" style="gap:12px;">
+      <div class="qa-box">
+        <div class="qa-tag">Q1 · Overall Score vs lr4</div>
+        <div class="qa-q">"Isn't <code>R2 lglora35</code> (0.528) still below <code>lr4</code> (0.601)?"</div>
+        <div class="qa-a">Yes, by <code>−0.073</code> — at <strong>45% fewer tokens</strong> (5.9k vs 10.7k). Crucially, <strong>100% of that gap</strong> comes from 11 pre-cookbook games poisoned by H=5 myopia. On the other 39 games, <code>R2 lglora35</code> already <strong>beats <code>lr4</code> (0.667 vs 0.638)</strong>.</div>
+      </div>
+
+      <div class="qa-box emerald">
+        <div class="qa-tag">Q2 · Token Savings at Same Fire%</div>
+        <div class="qa-q">"How can <code>R2 lglora35</code> use 30% fewer tokens than <code>lgrand25</code> at the same ~25% fire rate?"</div>
+        <div class="qa-a">Thought length is strongly state-dependent! Round 0 showed outside-kitchen thoughts average <strong>1,370 tok</strong> vs <strong>545 tok</strong> inside the kitchen. The gate avoids long speculative rambling and fires on crisp, actionable turns.</div>
+      </div>
+
+      <div class="qa-box amber">
+        <div class="qa-tag">Q3 · Gate Call Latency Overhead</div>
+        <div class="qa-q">"Doesn't calling the LLM on every turn for the gate slow everything down?"</div>
+        <div class="qa-a">Negligible: the gate generates <strong>exactly 1 token</strong> (~5–15ms) while sharing the player's warm KV prefix cache — ~<strong>680× fewer generated tokens</strong> than a thinking turn and zero extra base-model VRAM.</div>
+      </div>
+
+      <div class="qa-box crimson">
+        <div class="qa-tag">Q4 · Generalization &amp; Overfitting</div>
+        <div class="qa-q">"Could 787 states + R2.5 backtracking just be memorizing Cooking training games?"</div>
+        <div class="qa-a">Every live metric is measured on <strong>50 completely unseen odd-level games (L1, 3, 5, 7, 9)</strong> with different room graphs, recipes, and difficulties — strictly disjoint from even training levels (L2, 4, 6, 8).</div>
+      </div>
+
+      <div class="qa-box">
+        <div class="qa-tag">Q5 · Why Frozen Player Before Round 3?</div>
+        <div class="qa-q">"Why not train the player to emit <code>&lt;think&gt;&lt;/think&gt;</code> natively right away?"</div>
+        <div class="qa-a">Decoupling gating from action generation let us cleanly diagnose <strong>Covariate Shift</strong> and <strong>H=5 Myopia</strong> without confounding them with degraded gameplay. Once R2.5 validates full-horizon gating, its labels directly power Round 3 native <code>&lt;/think&gt;</code>-LoRA.</div>
+      </div>
+
+      <div class="qa-box emerald">
+        <div class="qa-tag">Q6 · Why Did Event Gates Fail Earlier?</div>
+        <div class="qa-q">"Why did Gate-LoRA beat <code>lgfail</code> by +0.122 when all 5 hand-crafted event gates failed?"</div>
+        <div class="qa-a"><code>lgfail</code> reacts only <em>after</em> a parser refusal (missing pre-action planning like reading the cookbook or checking a recipe before cutting) and wastes thoughts on hopeless/redundant refusals. Gate-LoRA reads full semantic context.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ====================================================================== -->
+<!-- SLIDE 18: NEXT STEPS & THESIS ROADMAP                                  -->
+<!-- ====================================================================== -->
+<section class="slide" data-title="Immediate Execution Plan & Thesis Roadmap" data-section="Next Steps">
+  <div class="slide-top">
+    <span class="section-pill violet">17 · Immediate Plan &amp; Thesis Roadmap</span>
+    <span class="slide-meta">From Round 2.5 execution today → Round 3 native &lt;/think&gt;-LoRA &amp; cross-game transfer</span>
+  </div>
+  <div class="slide-body">
+    <div>
+      <h2 class="slide-title">What Happens Next: Round 2.5 Execution → Round 3 &amp; Thesis Synthesis</h2>
+      <p class="slide-subtitle">Round 2.5 is fully coded, tested, and ready to run on the hosted GPU — setting up a decisive test of full-horizon metacognitive gating.</p>
+    </div>
+
+    <div class="grid-3">
+      <div class="card violet">
+        <h3>Immediate (This Week) <span class="badge violet">Ready Now</span></h3>
+        <h4>Round 2.5: Hindsight Backtracking</h4>
+        <ul>
+          <li><strong>Step A (5–8 min):</strong> Run an 8-game pilot and inspect Round-0 vs binary-search rescue rates and timing diagnostics.</li>
+          <li><strong>Step B:</strong> Full harvest on <code>L2,4,6,8</code> (seeds 1–20) → retrain Gate-LoRA <code>v2.5</code> on <code>R0 + R2 + R2.5</code> (1.5× rescue weight).</li>
+          <li><strong>Step C:</strong> Held-out eval on untouched <code>L1,3,5,7,9</code>.</li>
+          <li><strong>Success target:</strong> Cut pre-cookbook failures from <code>11/50 → ≤2/50</code>, lifting overall score to <strong>~0.60–0.65+ at ~6–7k tok</strong> (strictly dominating <code>lr4</code> on both score &amp; tokens!).</li>
+        </ul>
+      </div>
+
+      <div class="card cobalt">
+        <h3>Next Milestone <span class="badge blue">Round 3</span></h3>
+        <h4>Native <code>&lt;/think&gt;</code>-LoRA (AdaptThink-Style)</h4>
+        <ul>
+          <li>Eliminate the separate 1-token gate forward pass altogether: train a LoRA that natively decides at generation step 0 whether to emit <code>&lt;/think&gt;</code> immediately (SKIP) or enter full reasoning (THINK).</li>
+          <li>Bootstrap directly from our clean, horizon-corrected counterfactual dataset (<code>R0 + R2 + R2.5</code>) — avoiding the blind-spot failures of single-turn DPO/GRPO.</li>
+          <li>Direct comparison: <strong>External Gate-LoRA</strong> (frozen player + continuous threshold knob) vs. <strong>Native <code>&lt;/think&gt;</code>-LoRA</strong> (single pass, fused policy).</li>
+        </ul>
+      </div>
+
+      <div class="card emerald">
+        <h3>Thesis Generalization <span class="badge green">Final Chapter</span></h3>
+        <h4>Transfer &amp; Scientific Contribution</h4>
+        <ul>
+          <li><strong>Zero-shot cross-game transfer:</strong> Evaluate the Cooking-trained Gate-LoRA directly on unseen TextWorld domains (<code>treasure_hunter</code>, <code>coin_collector</code>) — testing whether metacognitive gating generalizes beyond Cooking.</li>
+          <li><strong>Complete Thesis Story:</strong>
+            <ol style="margin-top:4px;padding-left:16px;gap:3px;">
+              <li>Empirical ceiling &amp; memory sweet spot (<code>Qwen3-8B</code> + <code>strictnothink</code>).</li>
+              <li>Why hand-crafted event gates fail.</li>
+              <li>Counterfactual proof of 1.72× selective thinking headroom.</li>
+              <li>Two fundamental multi-turn RL lessons: <strong>Covariate Shift (Silence Trap)</strong> &amp; <strong>Myopic Horizon Bias (H=5)</strong> — solved via DAgger + Hindsight Backtracking.</li>
+            </ol>
+          </li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="qa-box emerald">
+      <div class="qa-tag">Bottom-Line Takeaway for Today's Meeting</div>
+      <div class="qa-a">
+        In one week we went from a research question (<em>"Can we adapt AdaptThink with LoRA for multi-turn games?"</em>) to a working, Pareto-dominant Gate-LoRA (<strong>#1 overall at 0.667</strong> on the 39 in-horizon games, <strong>7.4× cheaper</strong> than Always-Think with <strong>2.3× more wins</strong>), diagnosed <strong>100%</strong> of the remaining failure mode with clean quantitative proof, and built the exact full-horizon fix (Round 2.5) ready to launch.
+      </div>
+    </div>
+  </div>
+</section>
+
+</div><!-- /stage -->
+
+<!-- Slide Overview Modal -->
+<div class="overview-modal" id="overviewModal">
+  <div class="overview-head">
+    <h2>Slide Overview <span style="font-size:13px;font-weight:400;color:#94a3b8;margin-left:8px;">Click any slide to jump · Press G or Esc to close</span></h2>
+    <button class="nav-btn" id="closeOverview" style="background:#334155;color:#fff;border-color:#475569;">Close (Esc)</button>
+  </div>
+  <div class="overview-grid" id="overviewGrid"></div>
+</div>
+
+<script>
+(function() {
+  const slides = Array.from(document.querySelectorAll('.slide'));
+  const total = slides.length;
+  let current = 0;
+
+  // Inject consistent footers & progress bars into every slide
+  slides.forEach((slide, idx) => {
+    const footer = document.createElement('div');
+    footer.className = 'slide-footer';
+    footer.innerHTML = `
+      <span>LLMs Play Textual Games · Gate-LoRA Weekly Update (Dec 3, 2026)</span>
+      <div class="nav-controls">
+        <button class="nav-btn" data-action="prev" title="Previous (←)">← Prev</button>
+        <span style="min-width:54px;text-align:center;font-weight:700;font-variant-numeric:tabular-nums;">${idx + 1} / ${total}</span>
+        <button class="nav-btn" data-action="next" title="Next (→)">Next →</button>
+        <button class="nav-btn" data-action="overview" title="Slide Grid (G)">Grid (G)</button>
+        <button class="nav-btn" data-action="fullscreen" title="Fullscreen (F)">⛶</button>
+      </div>
+      <div class="progress-bar" style="width:${((idx + 1) / total) * 100}%"></div>
+    `;
+    slide.appendChild(footer);
+  });
+
+  // Build Overview Grid
+  const overviewModal = document.getElementById('overviewModal');
+  const overviewGrid = document.getElementById('overviewGrid');
+  slides.forEach((slide, idx) => {
+    const item = document.createElement('div');
+    item.className = 'ov-item';
+    item.dataset.idx = idx;
+    item.innerHTML = `
+      <div class="ov-num">Slide ${idx + 1} · ${slide.dataset.section || ''}</div>
+      <div class="ov-title">${slide.dataset.title || ''}</div>
+    `;
+    item.addEventListener('click', () => {
+      goTo(idx);
+      toggleOverview(false);
+    });
+    overviewGrid.appendChild(item);
+  });
+
+  function goTo(index) {
+    const clamped = Math.max(0, Math.min(total - 1, index));
+    slides[current].classList.remove('active');
+    current = clamped;
+    slides[current].classList.add('active');
+    slides[current].querySelector('.slide-body').scrollTop = 0;
+    history.replaceState(null, '', '#slide-' + (current + 1));
+    updateOverviewHighlight();
+  }
+
+  function updateOverviewHighlight() {
+    overviewGrid.querySelectorAll('.ov-item').forEach((el, i) => {
+      el.classList.toggle('current', i === current);
+    });
+  }
+
+  function toggleOverview(force) {
+    const next = typeof force === 'boolean' ? force : !overviewModal.classList.contains('open');
+    overviewModal.classList.toggle('open', next);
+    if (next) updateOverviewHighlight();
+  }
+
+  // Event delegation for footer buttons
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-action]');
+    if (!btn) return;
+    const act = btn.dataset.action;
+    if (act === 'prev') goTo(current - 1);
+    else if (act === 'next') goTo(current + 1);
+    else if (act === 'overview') toggleOverview();
+    else if (act === 'fullscreen') {
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+      else document.exitFullscreen?.();
+    }
+  });
+  document.getElementById('closeOverview').addEventListener('click', () => toggleOverview(false));
+
+  // Keyboard navigation
+  document.addEventListener('keydown', (e) => {
+    if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
+    if (e.key === 'Escape' && overviewModal.classList.contains('open')) {
+      toggleOverview(false);
+      return;
+    }
+    if (e.key === 'g' || e.key === 'G') {
+      e.preventDefault();
+      toggleOverview();
+      return;
+    }
+    if (overviewModal.classList.contains('open')) return;
+    if (e.key === 'ArrowRight' || e.key === 'PageDown' || e.key === ' ') {
+      e.preventDefault();
+      goTo(current + 1);
+    } else if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
+      e.preventDefault();
+      goTo(current - 1);
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      goTo(0);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      goTo(total - 1);
+    } else if (e.key === 'f' || e.key === 'F') {
+      e.preventDefault();
+      if (!document.fullscreenElement) document.documentElement.requestFullscreen?.();
+      else document.exitFullscreen?.();
+    }
+  });
+
+  // Interactive tooltips on Pareto SVG
+  const paretoWrap = document.getElementById('pareto-wrap');
+  const paretoTip = document.getElementById('pareto-tip');
+  if (paretoWrap && paretoTip) {
+    paretoWrap.querySelectorAll('.pt').forEach((pt) => {
+      pt.style.cursor = 'pointer';
+      pt.addEventListener('mouseenter', () => {
+        paretoTip.innerHTML = `<strong>${pt.dataset.name}</strong><br>${pt.dataset.info}`;
+        paretoTip.style.opacity = '1';
+      });
+      pt.addEventListener('mousemove', (ev) => {
+        const rect = paretoWrap.getBoundingClientRect();
+        const x = Math.min(rect.width - 230, Math.max(10, ev.clientX - rect.left + 14));
+        const y = Math.max(10, ev.clientY - rect.top - 52);
+        paretoTip.style.left = x + 'px';
+        paretoTip.style.top = y + 'px';
+      });
+      pt.addEventListener('mouseleave', () => {
+        paretoTip.style.opacity = '0';
+      });
+    });
+  }
+
+  // Restore slide from URL hash if present
+  const hashMatch = location.hash.match(/^#slide-(\d+)$/);
+  if (hashMatch) {
+    goTo(parseInt(hashMatch[1], 10) - 1);
+  } else {
+    goTo(0);
+  }
+})();
+</script>
+</body>
+</html>
