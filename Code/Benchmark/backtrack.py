@@ -66,8 +66,9 @@ DEFAULTS = dict(
     max_steps=100,
     loop_window=20,
     loop_max_distinct=2,
-    wave_size=10,                # base games per wave so vLLM KV prefix cache stays hot
+    wave_size=40,                # base games per wave so binary search batches ~10-12 targets on GPU
     target_mode="loop_and_stall",  # "loop_and_stall" | "loop_only" | "all_failed"
+    max_base_norm=0.80,          # skip near-complete games (e.g. 0.82 loop) that burn bsearch with tiny headroom
     k=2,                         # parallel rescue rollouts per probe
     min_rescue_gain=0.15,        # min final norm_score improvement over original game to count as rescued
     max_search_rounds=5,         # max binary search rounds after Round 0 (t_loop_start)
@@ -120,9 +121,11 @@ def load_config(path=None, overrides=None):
     return cfg
 
 
-def is_target_game(traj, target_mode="loop_and_stall"):
+def is_target_game(traj, target_mode="loop_and_stall", max_base_norm=0.80):
     """True when a base trajectory should undergo hindsight backtracking."""
     if traj.get("won"):
+        return False
+    if max_base_norm is not None and float(traj.get("norm_score", 0.0)) >= float(max_base_norm):
         return False
     if target_mode == "loop_only":
         return bool(traj.get("loop_stopped"))
@@ -611,7 +614,7 @@ def run_backtrack(cfg, out_dir, limit_games=None, max_backtrack_games=None,
                     report["games"].append(prev)
                     continue
 
-                if is_target_game(traj, target_mode=cfg["target_mode"]):
+                if is_target_game(traj, target_mode=cfg["target_mode"], max_base_norm=cfg.get("max_base_norm")):
                     if max_backtrack_games is not None and backtracked_so_far + len(wave_targets) >= max_backtrack_games:
                         continue
                     t_start, probe_kind = find_loop_start(
