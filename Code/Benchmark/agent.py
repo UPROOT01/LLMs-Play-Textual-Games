@@ -38,6 +38,7 @@ LOG_SUMMARY = "SUMMARY (kept in the context instead of the reasoning): +-+-+-+-+
 
 MODE_PATTERN = re.compile(r"^(?P<kind>e|r|er|lr|l|s|sr|ls|lsr|)(?P<n>\d+)$")
 GATE_MODE_PATTERN = re.compile(r"^(?P<memory>l?)g(?P<gate>[a-z]+\d*)$") # gfail, grand30, gfailidle4
+ADAPT_MODE_PATTERN = re.compile(r"^(?P<memory>l|e|)adapt$") # ladapt (keep=previous), eadapt (keep=none), adapt (keep=all)
 
 
 PROMPT_OPTIONS = ("nonempty", "oneline", "strictnothink")
@@ -83,6 +84,10 @@ def parse_mode(mode):
         a clock, and its reasonings never stay in the context; "lg<gate>": the same, keeping the last reasoning as lN.
         The settings have gate=<gate name> (None for the other modes); the agent needs a gate object (agent.gate).
     """
+    match = ADAPT_MODE_PATTERN.match(mode)
+    if match is not None:
+        keep = {"l": "previous", "e": "none", "": "all"}[match["memory"]]
+        return dict(selfeval_turns=0, random_turns=False, keep=keep, gate=None, summarize=False, adaptive=True)
     match = GATE_MODE_PATTERN.match(mode)
     if match is not None:
         from gate import parse_gate
@@ -137,6 +142,7 @@ class SelfEvalAgent:
         self.random_turns = settings["random_turns"]
         self.keep = settings["keep"]
         self.summarize = settings["summarize"]
+        self.adaptive = bool(settings.get("adaptive", False))
         self.gate_name = settings["gate"]
         self.gate = None # a gate.Gate: made here for the gates of the textual games, by duel.DuelAgent for the others
         if self.gate_name is not None:
@@ -208,6 +214,11 @@ class SelfEvalAgent:
             self.reset()
             return ":)"
         info = self.last_move_info = dict(think=False, gate=None, fast=None, command=None, after=None)
+        if self.adaptive:
+            command, think = self._adaptive_turn(obs)
+            info["think"] = think
+            info["command"] = command
+            return command
         fast = None
         if self.gate_name is not None:
             if self.gate is None:
@@ -326,6 +337,72 @@ class SelfEvalAgent:
         self.counter += 1
         return command
 
+    def _adaptive_turn(self, obs):
+        """Single-pass native `</think>` turn (Round 3 AdaptThink-style `ladapt`/`eadapt`/`adapt`).
+
+        Generates one completion after `<think>\\n` with the unified LoRA adapter enabled:
+        - If the model immediately outputs `</think>` (within NONEMPTY_MIN_TOKENS), treats the turn as a
+          SKIP (`normal` turn) and preserves `self.last_reasoning` intact.
+        - Otherwise treats the turn as a THINK turn and updates `self.last_reasoning` per `self.keep`.
+        """
+        from adapt_lora import build_adapt_prompt, think_open_prefix
+        from gate_lora import DEFAULT_MAX_PROMPT_CHARS
+
+        meta = getattr(self.generate, "lora_meta", None) or {}
+        max_prompt_chars = meta.get("max_prompt_chars", DEFAULT_MAX_PROMPT_CHARS)
+        think_open = think_open_prefix(self.profile)
+        prompt = build_adapt_prompt(
+            pieces=self.pieces,
+            obs=obs,
+            profile=self.profile,
+            last_reasoning_idx=self.last_reasoning,
+            max_prompt_chars=max_prompt_chars,
+        )
+        output_ids, capped = self._generate(
+            think=True, prompt=prompt, kind="adaptive", max_tokens=THINK_MAX_TOKENS, use_lora=True,
+        )
+        no_close = (not capped) and (self.profile.reasoning_end(output_ids) == 0)
+        skipped = (not capped) and (self._empty(output_ids) or no_close)
+        self.pieces.append(self.profile.user(obs, think=True) + self.profile.assistant_start)
+
+        if skipped:
+            self.turns[-1]["think"] = False
+            self.turns[-1]["kind"] = "normal"
+            if no_close:
+                self.turns[-1]["no_close"] = True
+            command = self._command(self._decode(output_ids[self._answer_start(output_ids):]))
+            self.pieces.append(self.profile.answer(command))
+            self._write_log(LOG_GAME + obs + "\n" + LOG_AGENT + command)
+            self.after_selfeval = False
+            self.counter += 1
+            return command, False
+
+        self.turns[-1]["think"] = True
+        self.turns[-1]["kind"] = "think"
+        self.selfevaluations += 1
+        if self.last_reasoning is not None: # "previous"/"last" mode: previous reasoning was read, now replaced
+            self.pieces[self.last_reasoning] = ""
+            self.last_reasoning = None
+        if capped:
+            reasoning, command = "", self.rng.choice(SUBSTITUTE_COMMANDS)
+        else:
+            start = self._answer_start(output_ids)
+            reasoning = self._decode(output_ids[:self.profile.reasoning_end(output_ids)])
+            reasoning = think_open + reasoning.replace("/no_think", "").strip("\n")
+            command = self._command(self._decode(output_ids[start:]))
+        kept, reasoning = self.profile.kept(reasoning), self.profile.readable(reasoning)
+        self._write_log(LOG_GAME + obs + "\n" + LOG_SELFEVAL + reasoning + command)
+        self.last_thought = reasoning
+
+        if self.keep != "none":
+            self.pieces.append(self._summarize(reasoning) if self.summarize else kept)
+            if self.keep in ("last", "previous"):
+                self.last_reasoning = len(self.pieces) - 1
+        self.pieces.append(self.profile.answer(command))
+        self.after_selfeval = True
+        self.counter = 0
+        return command, True
+
     def _summarize(self, reasoning):
         """The summary of a reasoning, written by the model without thinking in a context of its own (the summary
         never reads the game, only the reasoning), as it stands in the context in the place of the reasoning."""
@@ -343,7 +420,7 @@ class SelfEvalAgent:
 
     # ---------------------------------------------------------------- generation
 
-    def _generate(self, think, prompt=None, kind=None, max_tokens=None):
+    def _generate(self, think, prompt=None, kind=None, max_tokens=None, use_lora=False):
         """Output ids of the model and whether the answer is too long (reached ~the limit of tokens).
         prompt: the text to complete (default: the context with the prefill of the kind of turn); kind: what the
         turn is for in the statistics ("think", "normal", "preview", "gate", "shadow", "summary"; default from
@@ -352,7 +429,14 @@ class SelfEvalAgent:
         if prompt is None:
             prompt = self.context + (self.profile.think_prefill if think else self._nothink_prefill())
         prompt_ids = self.tokenizer.encode(prompt, add_special_tokens=False)
-        output_ids, hit_limit = self.generate(prompt_ids, max_tokens, self.sampling["think" if think else "normal"])
+        sampling = self.sampling["think" if think else "normal"]
+        if use_lora:
+            try:
+                output_ids, hit_limit = self.generate(prompt_ids, max_tokens, sampling, use_lora=True)
+            except TypeError:
+                output_ids, hit_limit = self.generate(prompt_ids, max_tokens, sampling)
+        else:
+            output_ids, hit_limit = self.generate(prompt_ids, max_tokens, sampling)
         capped = len(output_ids) >= 0.95 * max_tokens or hit_limit
         generated = len(output_ids)
         if think and self.profile.think_bridge and not capped:

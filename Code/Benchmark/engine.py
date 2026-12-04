@@ -556,11 +556,13 @@ class _State:
                     raise RuntimeError("play stopped") from self.error
             return request["output"]
 
-        def generate(prompt_ids, max_tokens, sampling):
+        def generate(prompt_ids, max_tokens, sampling, use_lora=False):
             max_tokens = min(max_tokens, max_model_len - len(prompt_ids))
             if max_tokens < 1: # the context is full: same as an answer that reaches the limit
                 return [], True
             request = {"ids": list(prompt_ids), "max_tokens": max_tokens, "sampling": sampling, "output": None}
+            if use_lora:
+                request["use_lora"] = True
             return _submit(request)
 
         def score_tokens(prompt_ids, yes_id, no_id, use_lora=True):

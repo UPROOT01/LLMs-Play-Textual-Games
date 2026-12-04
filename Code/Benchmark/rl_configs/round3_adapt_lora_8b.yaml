@@ -1,0 +1,54 @@
+# Round 3 — Native `</think>`-LoRA Training Config (AdaptThink-style, Qwen3-8B)
+#
+# Trains a single unified AdaptThink-style LoRA on the cured 801-state dataset:
+#   Round 0 (399) + Round 2 DAgger (388) + Round 2.5 Hindsight Backtracking (14)
+#
+# Key differences vs Round 2.5 Gate-LoRA:
+# - ZERO `[THINKING GATE]` prompt and ZERO separate 1-token gate pass at inference!
+# - Prompt ends with `<|im_start|>assistant\n<think>\n`; the model itself decides on token 0
+#   whether to emit `</think>` (SKIP -> `\n\n<command><|im_end|>`) or start reasoning (THINK).
+# - Exact log-odds BCE at token 0 (`logsumexp(z_{v != </think>}) - z_{</think>}`) + forward KL
+#   anchor to the frozen base model (`cont_kl_weight: 0.50`, `KL(p_base || p_lora)` via
+#   `model.disable_adapter()`) on tokens 1..C-1: zero game-specific command supervision, single
+#   unified mergeable model, and active protection against premature `</think>` leakage mid-thought.
+
+base_model: Qwen/Qwen3-8B
+profile: qwen3
+load_in_4bit: true
+bf16: true
+
+close_token: "</think>"
+max_prompt_chars: 14000
+max_seq_tokens: 4608
+max_thought_tokens: 96
+
+# Same calibrated objective + Round 2.5 rescue weighting as Gate-LoRA v2.5
+win_bonus: 0.10
+death_penalty: 0.20
+token_penalty: 0.015
+clip_weight: 0.25
+tie_weight: 0.01
+cont_kl_weight: 0.50
+cont_ce_weight: 0.0
+
+source_weights:
+  round25_states: 1.5
+
+val_seeds: [9, 10]
+
+lora_r: 16
+lora_alpha: 32
+lora_dropout: 0.05
+target_modules:
+  - q_proj
+  - k_proj
+  - v_proj
+  - o_proj
+
+epochs: 4
+grad_accum_steps: 8
+learning_rate: 1.0e-4
+weight_decay: 0.01
+warmup_ratio: 0.10
+max_grad_norm: 1.0
+seed: 49
