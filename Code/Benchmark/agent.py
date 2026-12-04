@@ -185,6 +185,9 @@ class SelfEvalAgent:
         self.last_reasoning = None # index of the piece of the reasoning kept by the "last" and "previous" modes
         self.last_thought = None # text of the last reasoning (read by duel.py to save the reasonings of a game)
         self.last_summary = None # text of the summary that replaced it in the context (the "s" modes)
+        self.adapt_turn = 0
+        self.adapt_last_think_turn = None
+        self.adapt_recent_commands = []
         if self.gate is not None:
             self.gate.reset()
         self._write_log("CONTEXT INITIALIZED +-+-+-+-+-+-+-+-+-+-")
@@ -345,25 +348,35 @@ class SelfEvalAgent:
           SKIP (`normal` turn) and preserves `self.last_reasoning` intact.
         - Otherwise treats the turn as a THINK turn and updates `self.last_reasoning` per `self.keep`.
         """
-        from adapt_lora import build_adapt_prompt, think_open_prefix
-        from gate_lora import DEFAULT_MAX_PROMPT_CHARS
+        from adapt_lora import DEFAULT_ADAPT_PROMPT_VERSION, build_adapt_prompt, think_open_prefix
+        from gate_lora import DEFAULT_MAX_PROMPT_CHARS, is_repeating_commands
 
         meta = getattr(self.generate, "lora_meta", None) or {}
+        prompt_version = meta.get("prompt_version", DEFAULT_ADAPT_PROMPT_VERSION)
         max_prompt_chars = meta.get("max_prompt_chars", DEFAULT_MAX_PROMPT_CHARS)
         think_open = think_open_prefix(self.profile)
+        since = (self.adapt_turn - self.adapt_last_think_turn) if self.adapt_last_think_turn is not None else None
+        stuck = is_repeating_commands(self.adapt_recent_commands, window=4)
         prompt = build_adapt_prompt(
             pieces=self.pieces,
             obs=obs,
             profile=self.profile,
             last_reasoning_idx=self.last_reasoning,
             max_prompt_chars=max_prompt_chars,
+            prompt_version=prompt_version,
+            turn=self.adapt_turn,
+            since_last_think=since,
+            stuck=stuck,
         )
         output_ids, capped = self._generate(
             think=True, prompt=prompt, kind="adaptive", max_tokens=THINK_MAX_TOKENS, use_lora=True,
         )
         no_close = (not capped) and (self.profile.reasoning_end(output_ids) == 0)
         skipped = (not capped) and (self._empty(output_ids) or no_close)
-        self.pieces.append(self.profile.user(obs, think=True) + self.profile.assistant_start)
+        # Round 3.1 (`adapt_v2_*`) stores clean history turns without `/think` or transient `[STATUS]` headers,
+        # matching `normalize_adapt_pieces()` during training with zero train/inference skew.
+        history_think_tag = True if prompt_version == "adapt_v1" else None
+        self.pieces.append(self.profile.user(obs, think=history_think_tag) + self.profile.assistant_start)
 
         if skipped:
             self.turns[-1]["think"] = False
@@ -375,6 +388,8 @@ class SelfEvalAgent:
             self._write_log(LOG_GAME + obs + "\n" + LOG_AGENT + command)
             self.after_selfeval = False
             self.counter += 1
+            self.adapt_recent_commands = (self.adapt_recent_commands + [" ".join(str(command).lower().split())])[-4:]
+            self.adapt_turn += 1
             return command, False
 
         self.turns[-1]["think"] = True
@@ -401,6 +416,9 @@ class SelfEvalAgent:
         self.pieces.append(self.profile.answer(command))
         self.after_selfeval = True
         self.counter = 0
+        self.adapt_last_think_turn = self.adapt_turn
+        self.adapt_recent_commands = (self.adapt_recent_commands + [" ".join(str(command).lower().split())])[-4:]
+        self.adapt_turn += 1
         return command, True
 
     def _summarize(self, reasoning):

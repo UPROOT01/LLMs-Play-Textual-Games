@@ -33,7 +33,9 @@ import numpy as np
 import yaml
 
 from adapt_lora import (
+    DEFAULT_ADAPT_PROMPT_VERSION,
     DEFAULT_CLOSE_TOKEN,
+    VALID_ADAPT_PROMPT_VERSIONS,
     build_adapt_prompt_from_record,
     build_continuation_text,
     continuation_kl_from_log_probs,
@@ -56,6 +58,7 @@ DEFAULTS = dict(
     profile="qwen3",
     load_in_4bit=True,
     bf16=True,
+    prompt_version=DEFAULT_ADAPT_PROMPT_VERSION,
     close_token=DEFAULT_CLOSE_TOKEN,
     max_prompt_chars=DEFAULT_MAX_PROMPT_CHARS,
     max_seq_tokens=4608,
@@ -89,6 +92,10 @@ def load_train_config(path):
     cfg = {**DEFAULTS, **raw}
     if cfg["profile"] not in PROFILES:
         raise ValueError(f"unknown profile {cfg['profile']!r}: {sorted(PROFILES)}")
+    if cfg["prompt_version"] not in VALID_ADAPT_PROMPT_VERSIONS:
+        raise ValueError(
+            f"unknown prompt_version {cfg['prompt_version']!r}: expected one of {VALID_ADAPT_PROMPT_VERSIONS}"
+        )
     if not isinstance(cfg["close_token"], str) or not cfg["close_token"]:
         raise ValueError(f"close_token must be a non-empty string, got {cfg['close_token']!r}")
     if float(cfg["cont_kl_weight"]) < 0.0 or float(cfg["cont_ce_weight"]) < 0.0:
@@ -120,7 +127,12 @@ def prepare_examples(records, cfg, tokenizer, close_id):
         if src in src_weights:
             tgt = dict(tgt, weight=float(tgt["weight"]) * float(src_weights[src]))
 
-        prompt = build_adapt_prompt_from_record(rec, profile, max_prompt_chars=cfg["max_prompt_chars"])
+        prompt = build_adapt_prompt_from_record(
+            rec,
+            profile,
+            max_prompt_chars=cfg["max_prompt_chars"],
+            prompt_version=cfg["prompt_version"],
+        )
         prompt_ids = tokenizer.encode(prompt, add_special_tokens=False)
 
         cont_text = build_continuation_text(
@@ -193,7 +205,7 @@ def dry_run_summary(cfg, data_path, tokenizer=None, full_train=False):
     src_str = ", ".join(f"{k}={v}" for k, v in sorted(by_src.items()))
 
     print(f"Round 3 Native </think>-LoRA config: base={cfg['base_model']} profile={cfg['profile']} "
-          f"r={cfg['lora_r']} alpha={cfg['lora_alpha']} "
+          f"prompt_version={cfg['prompt_version']} r={cfg['lora_r']} alpha={cfg['lora_alpha']} "
           f"cont_kl={cfg['cont_kl_weight']} cont_ce={cfg['cont_ce_weight']}")
     print(f"Sources ({len(examples)} states): {src_str}")
     print(f"Close token: {cfg['close_token']!r}({close_id}) | "
@@ -209,6 +221,7 @@ def dry_run_summary(cfg, data_path, tokenizer=None, full_train=False):
         n_train=len(train_idx),
         n_val=len(val_idx),
         sources=by_src,
+        prompt_version=cfg["prompt_version"],
         close_id=close_id,
         cont_kl_weight=float(cfg["cont_kl_weight"]),
         cont_ce_weight=float(cfg["cont_ce_weight"]),
@@ -552,6 +565,7 @@ def train_adapt_lora(cfg, data_path, out_dir, full_train=False):
                 model.save_pretrained(best_adapter_dir)
                 save_adapt_meta(
                     best_adapter_dir,
+                    prompt_version=cfg["prompt_version"],
                     max_prompt_chars=cfg["max_prompt_chars"],
                     close_token=cfg["close_token"],
                 )
@@ -568,10 +582,20 @@ def train_adapt_lora(cfg, data_path, out_dir, full_train=False):
             ))
 
     model.save_pretrained(last_adapter_dir)
-    save_adapt_meta(last_adapter_dir, max_prompt_chars=cfg["max_prompt_chars"], close_token=cfg["close_token"])
+    save_adapt_meta(
+        last_adapter_dir,
+        prompt_version=cfg["prompt_version"],
+        max_prompt_chars=cfg["max_prompt_chars"],
+        close_token=cfg["close_token"],
+    )
     if not val_idx:
         model.save_pretrained(best_adapter_dir)
-        save_adapt_meta(best_adapter_dir, max_prompt_chars=cfg["max_prompt_chars"], close_token=cfg["close_token"])
+        save_adapt_meta(
+            best_adapter_dir,
+            prompt_version=cfg["prompt_version"],
+            max_prompt_chars=cfg["max_prompt_chars"],
+            close_token=cfg["close_token"],
+        )
         best_epoch = epochs
 
     val_by_source = {}

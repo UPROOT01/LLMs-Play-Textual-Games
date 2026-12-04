@@ -426,6 +426,72 @@ def test_round2_v2_prompt_meta_dagger_and_configs():
     print("ok Round 2: v2 prompt/skew, gate_lora_meta, DAgger selector, multi-dataset split, MAX_MODEL_LEN & configs")
 
 
+def test_round25_noheader_prompt_skew_and_configs():
+    from agent import SelfEvalAgent
+
+    # 1. v2_noheader omits Turn / Turns since last think / Repeating recent commands completely
+    p_nh = gate_lora.build_gate_prompt(
+        pieces=[Qwen3().system("sys")],
+        obs="That's not a verb I recognise.",
+        profile=Qwen3(),
+        turn=25,
+        since_last_think=None,
+        has_kept_reasoning=False,
+        prompt_version="v2_noheader",
+        stuck=True,
+    )
+    assert "[THINKING GATE]" in p_nh
+    assert "Answer with a single word: YES or NO." in p_nh
+    assert "Turn:" not in p_nh
+    assert "Turns since last think" not in p_nh
+    assert "Repeating recent commands" not in p_nh
+    assert "Kept reasoning" not in p_nh
+
+    # 2. Zero train/eval skew via LoraGate + generate.lora_meta
+    captured = []
+
+    def fake_gen(ids, max_tokens, sampling):
+        return TOKENIZER.encode("go north<|im_end|>", add_special_tokens=False), False
+
+    def fake_score(prompt_ids, yes_id, no_id, use_lora=True):
+        captured.append(TOKENIZER.decode(prompt_ids, skip_special_tokens=False))
+        return 0.2, -1.4, [no_id], "exact"
+
+    fake_gen.score_tokens = fake_score
+    fake_gen.lora_meta = dict(prompt_version="v2_noheader", max_prompt_chars=14000)
+
+    agent = SelfEvalAgent(Qwen3(), TOKENIZER, fake_gen, "lglora50", "CoT+strictnothink")
+    for t in range(5):
+        obs = f"Room obs {t}"
+        rec = dict(
+            pieces=list(agent.pieces),
+            obs=obs,
+            turn=t,
+            since_last_think=None,
+            has_kept_reasoning=False,
+            last_reasoning=agent.last_reasoning,
+            stuck=(t >= 4),
+        )
+        expected = gate_lora.build_gate_prompt_from_record(
+            rec, Qwen3(), max_prompt_chars=14000, prompt_version="v2_noheader"
+        )
+        agent.act(obs)
+        assert captured[-1] == expected, f"v2_noheader train/eval skew at turn {t}"
+        assert "Repeating recent commands" not in captured[-1]
+
+    # 3. Validate Round 2.5 no-header YAML configs
+    base = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+    t25_nh = train_gate_lora.load_train_config(
+        os.path.join(base, "rl_configs", "round25_noheader_gate_lora_8b.yaml")
+    )
+    assert t25_nh["prompt_version"] == "v2_noheader"
+    assert t25_nh["source_weights"].get("round25_states") == 1.5
+    e25_nh = run.load_grid(os.path.join(base, "rl_configs", "round25_noheader_eval_cooking_8b.yaml"))
+    run.check_modes(e25_nh)
+    assert e25_nh["modes"] == ["lglora50", "lglora60"] and e25_nh["games"]["cooking"] == [1, 3, 5, 7, 9]
+    print("ok Round 2.5 no-header: v2_noheader prompt/skew & configs valid")
+
+
 if __name__ == "__main__":
     test_parse_lora_modes()
     test_yes_no_ids_and_prompt_compression()
@@ -433,3 +499,4 @@ if __name__ == "__main__":
     test_lora_gate_end_to_end_in_engine_and_run_grid()
     test_real_round0_configs()
     test_round2_v2_prompt_meta_dagger_and_configs()
+    test_round25_noheader_prompt_skew_and_configs()

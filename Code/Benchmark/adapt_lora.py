@@ -15,12 +15,22 @@ import re
 from gate_lora import (
     DEFAULT_MAX_PROMPT_CHARS,
     compress_pieces,
+    is_repeating_commands,
     save_gate_meta,
+    since_think_bucket,
 )
+from prompts import PROMPTS
 
 DEFAULT_CLOSE_TOKEN = "</think>"
 DEFAULT_THINK_OPEN = "<think>\n"
 DEFAULT_SKIP_BRIDGE = "</think>\n\n"
+DEFAULT_ADAPT_PROMPT_VERSION = "adapt_v1"
+VALID_ADAPT_PROMPT_VERSIONS = ("adapt_v1", "adapt_v2_noheader", "adapt_v2_header")
+ADAPT_V2_SYSTEM_PROMPT = "CoT_adapt"
+ADAPT_STATUS_HEADER_TEMPLATE = (
+    "\n\n[STATUS]\n"
+    "Turn: {turn} | Turns since last think: {since_bucket} | Repeating recent commands: {repeating}"
+)
 _OPEN_TAG_RE = re.compile(r"^\s*<think>\s*\n?")
 
 
@@ -40,6 +50,33 @@ def think_open_prefix(profile):
     return profile.think_prefill or DEFAULT_THINK_OPEN
 
 
+def normalize_adapt_pieces(pieces, profile, system_prompt_name=ADAPT_V2_SYSTEM_PROMPT):
+    """Normalizes historical `pieces` from R0/R2/R2.5 trajectories to match live Round 3.1 `ladapt` exactly:
+      - Replaces `pieces[0]` with `profile.system(PROMPTS[system_prompt_name]['system'])` (concise anti-loop system prompt).
+      - Strips injected per-turn `selfeval` prompts and `/think` / `/no_think` soft tags from past user turns so
+        every historical user turn has the clean `profile.user(obs, think=None) + profile.assistant_start` format.
+      - Preserves exact piece indices (so `last_reasoning_idx` remains valid) and leaves kept thoughts/answers untouched.
+    """
+    if not pieces:
+        return []
+    end = profile.end_of_turn or "<|im_end|>\n"
+    user_prefix = profile.user("", think=None).split(end)[0]
+    selfevals = tuple(p["selfeval"] for p in PROMPTS.values() if p.get("selfeval"))
+    out = list(pieces)
+    out[0] = profile.system(PROMPTS[system_prompt_name]["system"])
+    for i in range(1, len(out)):
+        piece = out[i]
+        if not piece or not piece.startswith(user_prefix):
+            continue
+        cleaned = piece
+        for se in selfevals:
+            if se in cleaned:
+                cleaned = cleaned.replace(se, "")
+        cleaned = cleaned.replace(f"/think{end}", end).replace(f"/no_think{end}", end)
+        out[i] = cleaned
+    return out
+
+
 def build_adapt_prompt(
     pieces,
     obs,
@@ -47,9 +84,30 @@ def build_adapt_prompt(
     *,
     last_reasoning_idx=None,
     max_prompt_chars=DEFAULT_MAX_PROMPT_CHARS,
+    prompt_version=DEFAULT_ADAPT_PROMPT_VERSION,
+    turn=0,
+    since_last_think=None,
+    stuck=False,
 ):
-    """Builds the exact single-pass native `</think>` prompt used identically during training and `ladapt` inference."""
-    query_piece = profile.user(obs, think=True) + profile.assistant_start + think_open_prefix(profile)
+    """Builds the exact single-pass native `</think>` prompt used identically during training and `ladapt` inference.
+
+    prompt_version:
+      - "adapt_v1": Round 3 baseline (no status header; uses `pieces` as-is).
+      - "adapt_v2_noheader": Round 3.1a (CoT_adapt anti-loop system prompt + clean history; NO status header).
+      - "adapt_v2_header": Round 3.1b (CoT_adapt anti-loop system prompt + clean history + 1-line `[STATUS]` header).
+    """
+    if prompt_version not in VALID_ADAPT_PROMPT_VERSIONS:
+        raise ValueError(
+            f"unknown adapt prompt_version {prompt_version!r}: expected one of {VALID_ADAPT_PROMPT_VERSIONS}"
+        )
+    obs_query = obs
+    if prompt_version == "adapt_v2_header":
+        obs_query = obs + ADAPT_STATUS_HEADER_TEMPLATE.format(
+            turn=int(turn),
+            since_bucket=since_think_bucket(turn, since_last_think),
+            repeating="yes" if stuck else "no",
+        )
+    query_piece = profile.user(obs_query, think=True) + profile.assistant_start + think_open_prefix(profile)
     history = compress_pieces(
         pieces,
         obs_chars=len(query_piece),
@@ -59,14 +117,34 @@ def build_adapt_prompt(
     return history + query_piece
 
 
-def build_adapt_prompt_from_record(record, profile, max_prompt_chars=DEFAULT_MAX_PROMPT_CHARS):
+def build_adapt_prompt_from_record(
+    record,
+    profile,
+    max_prompt_chars=DEFAULT_MAX_PROMPT_CHARS,
+    prompt_version=DEFAULT_ADAPT_PROMPT_VERSION,
+):
     """Builds the exact native `</think>` training prompt from a Round 0 / Round 2 / Round 2.5 JSONL record."""
+    if prompt_version not in VALID_ADAPT_PROMPT_VERSIONS:
+        raise ValueError(
+            f"unknown adapt prompt_version {prompt_version!r}: expected one of {VALID_ADAPT_PROMPT_VERSIONS}"
+        )
+    pieces = record["pieces"]
+    if prompt_version in ("adapt_v2_noheader", "adapt_v2_header"):
+        pieces = normalize_adapt_pieces(pieces, profile)
+    if "stuck" in record:
+        stuck = bool(record["stuck"])
+    else:
+        stuck = is_repeating_commands(record.get("history_commands") or [])
     return build_adapt_prompt(
-        pieces=record["pieces"],
+        pieces=pieces,
         obs=record["obs"],
         profile=profile,
         last_reasoning_idx=record.get("last_reasoning"),
         max_prompt_chars=max_prompt_chars,
+        prompt_version=prompt_version,
+        turn=int(record.get("turn", 0)),
+        since_last_think=record.get("since_last_think"),
+        stuck=stuck,
     )
 
 
@@ -154,14 +232,26 @@ def continuation_kl_loss(lora_cont_logits, base_cont_logits):
     return continuation_kl_from_log_probs(lora_cont_logits, base_log_probs)
 
 
-def save_adapt_meta(adapter_dir, *, max_prompt_chars=DEFAULT_MAX_PROMPT_CHARS, close_token=DEFAULT_CLOSE_TOKEN):
-    """Writes `gate_lora_meta.json` inside a Round 3 native `</think>` adapter directory."""
+def save_adapt_meta(
+    adapter_dir,
+    *,
+    prompt_version=DEFAULT_ADAPT_PROMPT_VERSION,
+    max_prompt_chars=DEFAULT_MAX_PROMPT_CHARS,
+    close_token=DEFAULT_CLOSE_TOKEN,
+):
+    """Writes `gate_lora_meta.json` inside a Round 3 / 3.1 native `</think>` adapter directory."""
+    if prompt_version not in VALID_ADAPT_PROMPT_VERSIONS:
+        raise ValueError(
+            f"unknown adapt prompt_version {prompt_version!r}: expected one of {VALID_ADAPT_PROMPT_VERSIONS}"
+        )
     meta = save_gate_meta(
         adapter_dir,
-        prompt_version="adapt_v1",
+        prompt_version=prompt_version,
         max_prompt_chars=max_prompt_chars,
     )
     meta["close_token"] = str(close_token)
+    if prompt_version in ("adapt_v2_noheader", "adapt_v2_header"):
+        meta["system_prompt"] = ADAPT_V2_SYSTEM_PROMPT
     import json, os
     from gate_lora import GATE_META_FILENAME
     with open(os.path.join(adapter_dir, GATE_META_FILENAME), "w") as f:

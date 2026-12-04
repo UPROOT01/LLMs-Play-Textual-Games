@@ -42,6 +42,16 @@ GATE_SUFFIX_TEMPLATE_V2 = (
     "Answer with a single word: YES or NO."
 )
 
+# Round 2.5 no-header ablation (`v2_noheader`): identical [THINKING GATE] YES/NO question as v2,
+# omitting the explicit `Turn | Turns since last think | Repeating recent commands` status header
+# to test whether Gate-LoRA relies on that metadata or reads state directly from the conversation history.
+GATE_SUFFIX_TEMPLATE_V2_NOHEADER = (
+    "\n\n[THINKING GATE]\n"
+    "Decide whether generating a full step-by-step reasoning trace before acting now will meaningfully "
+    "improve your next moves, or if you should act directly without thinking.\n"
+    "Answer with a single word: YES or NO."
+)
+
 
 def since_think_bucket(turn, since_last_think):
     """Maps (turn, since_last_think) to a bounded bucket ('0-2', '3-5', '6+').
@@ -172,7 +182,8 @@ def build_gate_prompt(
 
     prompt_version:
       - "v1": Round 1 status line (`Turn | Turns since last think | Kept reasoning in context`)
-      - "v2": Round 2 DAgger status line (`Turn | Turns since last think: 0-2/3-5/6+ | Repeating recent commands: yes/no`)
+      - "v2": Round 2/2.5 DAgger status line (`Turn | Turns since last think: 0-2/3-5/6+ | Repeating recent commands: yes/no`)
+      - "v2_noheader": Round 2.5 ablation without the status header line (raw conversation history + gate question only)
     """
     if prompt_version == "v1":
         since_str = "never" if since_last_think is None else str(int(since_last_think))
@@ -184,8 +195,12 @@ def build_gate_prompt(
             since_bucket=since_think_bucket(turn, since_last_think),
             repeating="yes" if stuck else "no",
         )
+    elif prompt_version == "v2_noheader":
+        suffix = GATE_SUFFIX_TEMPLATE_V2_NOHEADER
     else:
-        raise ValueError(f"unknown gate prompt_version {prompt_version!r}: expected 'v1' or 'v2'")
+        raise ValueError(
+            f"unknown gate prompt_version {prompt_version!r}: expected 'v1', 'v2', or 'v2_noheader'"
+        )
     if nothink_prefill is None:
         nothink_prefill = profile.nothink_prefill or "<think>\n\n</think>\n\n"
     query_piece = profile.user(obs + suffix, think=False) + profile.assistant_start + nothink_prefill

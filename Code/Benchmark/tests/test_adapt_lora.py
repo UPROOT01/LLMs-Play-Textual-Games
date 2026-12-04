@@ -305,6 +305,113 @@ def test_round3_configs_and_real_dry_run():
     print("ok rl_configs/round3_{adapt_lora,eval_cooking}_8b.yaml & real 801-state dry-run valid")
 
 
+def test_round31_adapt_v2_noheader_and_header_zero_skew():
+    from prompts import PROMPTS
+
+    profile = Qwen3()
+
+    # 1. Verify normalize_adapt_pieces cleans legacy R0/R2/R2.5 pieces while preserving indices
+    legacy_pieces = [
+        profile.system(PROMPTS["CoT"]["system"]),
+        profile.user("Room 0", think=None) + profile.assistant_start,
+        profile.answer("look"),
+        profile.user("Room 1" + PROMPTS["CoT"]["selfeval"], think=True) + profile.assistant_start,
+        "<think>\nPlan 1\n</think>\n\n",
+        profile.answer("take apple"),
+        profile.user("Room 2", think=False) + profile.assistant_start,
+        profile.answer("go east"),
+    ]
+    norm = adapt_lora.normalize_adapt_pieces(legacy_pieces, profile)
+    assert len(norm) == len(legacy_pieces)
+    assert norm[0] == profile.system(PROMPTS["CoT_adapt"]["system"])
+    assert norm[3] == profile.user("Room 1", think=None) + profile.assistant_start
+    assert norm[4] == "<think>\nPlan 1\n</think>\n\n"
+    assert norm[6] == profile.user("Room 2", think=None) + profile.assistant_start
+    assert "FIRST STEP:" not in "".join(norm)
+    assert "/think<|im_end|>" not in "".join(norm)
+    assert "/no_think<|im_end|>" not in "".join(norm)
+
+    # 2. Live ladapt vs build_adapt_prompt_from_record: exact zero train/eval skew for BOTH v2 variants
+    for pv in ("adapt_v2_noheader", "adapt_v2_header"):
+        captured = []
+
+        def fake_gen(prompt_ids, max_tokens, sampling, use_lora=False):
+            assert use_lora is True
+            captured.append(TOKENIZER.decode(prompt_ids, skip_special_tokens=False))
+            # Turn 0: THINK -> "go north"; Turns 1..5: SKIP -> "go north" (triggers repeating at turn 4 & 5!)
+            if len(captured) == 1:
+                reply = "Let's try going north.</think>\n\ngo north<|im_end|>"
+            else:
+                reply = "</think>\n\ngo north<|im_end|>"
+            return TOKENIZER.encode(reply, add_special_tokens=False), False
+
+        fake_gen.lora_meta = dict(prompt_version=pv, max_prompt_chars=14000)
+        ag = agent_mod.SelfEvalAgent(profile, TOKENIZER, fake_gen, "ladapt", "CoT_adapt+strictnothink")
+
+        last_think_t = None
+        hist_cmds = []
+        for t in range(6):
+            obs = f"Room obs {t}"
+            since = (t - last_think_t) if last_think_t is not None else None
+            rec = dict(
+                pieces=list(ag.pieces),
+                obs=obs,
+                last_reasoning=ag.last_reasoning,
+                turn=t,
+                since_last_think=since,
+                history_commands=list(hist_cmds),
+            )
+            expected = adapt_lora.build_adapt_prompt_from_record(
+                rec, profile, max_prompt_chars=14000, prompt_version=pv
+            )
+            cmd = ag.act(obs)
+            assert captured[-1] == expected, f"{pv} train/eval skew at turn {t}"
+            if pv == "adapt_v2_header":
+                assert "[STATUS]" in captured[-1]
+                # Past turns must NOT leak stale [STATUS] headers into history
+                assert captured[-1].count("[STATUS]") == 1, f"stale [STATUS] leaked into history at turn {t}"
+            else:
+                assert "[STATUS]" not in captured[-1]
+                assert "Repeating recent commands" not in captured[-1]
+            # Past turns must NOT contain `/think<|im_end|>` — only the current query turn has it
+            assert captured[-1].count("/think<|im_end|>") == 1, f"stale /think leaked into history at turn {t}"
+            if t == 0:
+                last_think_t = 0
+            hist_cmds.append(cmd)
+
+        if pv == "adapt_v2_header":
+            assert "Turns since last think: 0-2 | Repeating recent commands: no" in captured[0]
+            assert "Turns since last think: 3-5 | Repeating recent commands: no" in captured[3]
+            assert "Turns since last think: 3-5 | Repeating recent commands: yes" in captured[4]
+            assert "Turns since last think: 3-5 | Repeating recent commands: yes" in captured[5]
+
+        # Meta round-trip
+        with tempfile.TemporaryDirectory() as tmp:
+            meta = adapt_lora.save_adapt_meta(tmp, prompt_version=pv)
+            assert meta["prompt_version"] == pv and meta["system_prompt"] == "CoT_adapt"
+
+    # 3. Validate all four Round 3.1 YAML configs + real 801-state dry runs
+    base = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+    data_files = [
+        os.path.join(base, "results_round0", "round0_states.jsonl"),
+        os.path.join(base, "results_round2", "round2_states.jsonl"),
+        os.path.join(base, "results_round25", "round25_states.jsonl"),
+    ]
+    for train_yaml, eval_yaml, expected_pv in [
+        ("round31a_noheader_adapt_lora_8b.yaml", "round31a_noheader_eval_cooking_8b.yaml", "adapt_v2_noheader"),
+        ("round31b_header_adapt_lora_8b.yaml", "round31b_header_eval_cooking_8b.yaml", "adapt_v2_header"),
+    ]:
+        tcfg = train_adapt_lora.load_train_config(os.path.join(base, "rl_configs", train_yaml))
+        assert tcfg["prompt_version"] == expected_pv and tcfg["cont_kl_weight"] == 0.50
+        ecfg = run.load_grid(os.path.join(base, "rl_configs", eval_yaml))
+        run.check_modes(ecfg)
+        assert ecfg["modes"] == ["ladapt"] and ecfg["prompts"] == ["CoT_adapt+strictnothink"]
+        if all(os.path.isfile(p) for p in data_files):
+            info = train_adapt_lora.dry_run_summary(tcfg, data_files, tokenizer=TOKENIZER)
+            assert info["n_total"] == 801 and info["truncated"] == 0 and info["prompt_version"] == expected_pv, info
+    print("ok Round 3.1: CoT_adapt, clean history normalization, zero skew (noheader & header), configs & 801-state dry-runs")
+
+
 if __name__ == "__main__":
     test_parse_adapt_modes()
     test_close_id_prompt_and_zero_skew()
@@ -312,3 +419,4 @@ if __name__ == "__main__":
     test_kl_anchor_and_eval_validation()
     test_ladapt_end_to_end_in_engine_and_run_grid()
     test_round3_configs_and_real_dry_run()
+    test_round31_adapt_v2_noheader_and_header_zero_skew()
