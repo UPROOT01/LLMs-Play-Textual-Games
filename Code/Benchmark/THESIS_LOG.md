@@ -2011,3 +2011,22 @@ Trained Round 3 Native `</think>`-LoRA (`results_round3/adapt_lora_r3`, `best_ep
   1. **`R2.5_noheader` (`v2_noheader`):** Retrain & evaluate Round 2.5 Gate-LoRA *without* the `Turn | Turns since last think | Repeating recent commands` header line (`lglora50`, `lglora60`) to test whether the explicit header nudges Gate-LoRA's performance.
   2. **`R3.1a` (`adapt_v2_noheader`):** Unified `</think>`-LoRA with `CoT_adapt` (concise 3-step anti-loop instruction in system prompt) + normalized clean history (zero `/think`/`/no_think`/`selfeval` history skew), *without* status header.
   3. **`R3.1b` (`adapt_v2_header`):** Same `CoT_adapt` + clean history, *with* the matching 1-line `[STATUS]` header (`Turn | Turns since last think | Repeating recent commands`).
+
+
+## 2026-12-06 — Controlled 2×2 Ablation Results (`R2.5_noheader`, `R3.1a`, `R3.1b`) & Next Suite (`Cooking-100`, `eadapt`, OOD `treasure_hunter`)
+
+Completed all 6 unattended stages in `overnight_ablations.log` on the exact same 801 states (`639` train / `162` val) and 50 held-out cooking games (`levels 1, 3, 5, 7, 9`, `seeds 1–10`). Full write-up in `rl_configs/ROUND31_ABLATION_SUMMARY.md`.
+
+- **`R2.5_noheader` (`v2_noheader`, zero status header) proves the header is NOT a confound:**
+  - Offline: `AUROC = 0.746` (matches `R2.5 v2`'s `0.744`), `wAUROC = 0.705`, `@25% = +0.0070` (`best_epoch = 3`).
+  - Live `lglora50`: **`40.0%` full wins (`20/50` — `#1` overall!)**, **`0.541` norm** (`+0.266` vs `CoT/0`, `P = 1.000`; paired `−0.033` vs `R2.5 v2 lglora50`, `P = 0.276`, `13W / 24T / 13L` — statistically tied), `14.0%` loop, `22.2%` fire, `5,455` tok/game (`49%` fewer than `lr4`, `34%` fewer than `lgrand25`).
+  - What the header specifically adds is **loop-detection reliability & tight-budget safety**: without it, live `stuck4=True` firing drops `46.1% → 12.9%` (`lglora50`) and `2.2%` (`lglora60`), causing `R2.5 noheader lglora60` to fall to `0.432` norm / `22%` wins / `42%` loops (vs `R2.5 v2 lglora60`'s `0.491` / `32%` wins / `10%` loops at `2.8k` tokens).
+- **Round 3.1 unified `</think>`-LoRA (`R3.1a`, `R3.1b`) exposed closed-loop `kept=F/T` bifurcation & sampling asymmetry:**
+  - Both preserved base continuation fidelity (`cont_kl = 0.011–0.021`, `mid_P(</think>) = 0.0000`) and improved offline `wAUROC` (`0.597 → 0.636 / 0.667`) and weird-command rates (`5.22% → 1.17% / 3.21%`), yet both stalled at `10%` wins with opposite live firing collapse:
+    - **`R3.1b` (with `[STATUS]` header):** **`0.346` norm**, `10%` win, `2%` loop, `3.2%` fire, `2,700` tok (`−0.227` vs `R2.5 v2`, `P = 0.000`). Fired **`0 / 3,396` (`0.0%`)** on `stuck=F` and `44.6%` on `stuck=T` (`50%` step-limit timeouts) because `kept=F` margins started negative (`med_m = −1.24`) and `temp = 0.65 / min_p = 0.05` sharpened the single `</think>` token over dispersed thought-starter tokens for all margins `< ~1.6`, leaving only the `stuck=T` (`med_m = +5.01`) spike alive.
+    - **`R3.1a` (no header):** **`0.473` norm**, `10%` win, `36%` loop, **`65.8%` fire**, `20,065` tok (`+0.038` vs `R3 v1`, n.s., at `1.8×` tokens). Once any `<think>` entered context (`kept=T, cb=T`: `p90 = +2.87`), positive feedback locked it into over-thinking.
+  - **Architectural conclusion:** Decoupled Gate-LoRA beats unified `</think>`-LoRA in **both** header conditions because (1) deterministic 1-vs-1 `YES/NO` log-odds + test-time threshold avoids token-0 sampling collapse, (2) conditional `CoT` selfeval prompt injection preserves frozen player quality (`38–40%` vs `10–16%` wins), and (3) no ~15-logit base-prior wall fights `cont_kl` regularization.
+- **Next suite (`run_overnight_final.sh`):**
+  1. Expand held-out `cooking` evaluation to **100 games** (`levels 1, 3, 5, 7, 9`, `seeds 1–20`) across `R2.5 v2`, `R2.5 noheader`, and baselines (`0`, `er4`, `lr4`, `lgrand25`, `lgfail`).
+  2. **Ephemeral AdaptThink (`R3.2a eadapt` no-header & `R3.2b eadapt` header):** strip all `<think>...</think>` blocks from training history (`adapt_v2_ephemeral`, `adapt_v2_ephemeral_header`) and evaluate in `eadapt` (`keep="none"`, the AdaptThink equivalent of `er4`) to test whether removing old thinking from context eliminates the `kept=F/T` feedback loop.
+  3. **Zero-shot OOD transfer on `treasure_hunter` (`levels 15, 18, 20, 23, 25`, `seeds 1–10` = 50 games):** run `R2.5 v2` and `R2.5 noheader` without retraining against `0`, `er4`, `lr4`, `lgrand25`, `lgfail`.

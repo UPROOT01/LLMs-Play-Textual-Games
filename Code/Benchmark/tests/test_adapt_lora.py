@@ -412,6 +412,120 @@ def test_round31_adapt_v2_noheader_and_header_zero_skew():
     print("ok Round 3.1: CoT_adapt, clean history normalization, zero skew (noheader & header), configs & 801-state dry-runs")
 
 
+def test_round32_ephemeral_eadapt_zero_skew_and_configs():
+    from prompts import PROMPTS
+
+    profile = Qwen3()
+
+    # 1. strip_reasoning=True removes ALL <think>...</think> reasoning traces from training history
+    legacy_pieces = [
+        profile.system(PROMPTS["CoT"]["system"]),
+        profile.user("Room 0", think=None) + profile.assistant_start,
+        profile.answer("look"),
+        profile.user("Room 1" + PROMPTS["CoT"]["selfeval"], think=True) + profile.assistant_start,
+        "<think>\nOld thought that must be removed!\n</think>\n\n",
+        profile.answer("take apple"),
+        profile.user("Room 2", think=False) + profile.assistant_start,
+        profile.answer("go east"),
+    ]
+    eph = adapt_lora.normalize_adapt_pieces(legacy_pieces, profile, strip_reasoning=True, last_reasoning_idx=4)
+    assert len(eph) == len(legacy_pieces)
+    assert eph[4] == "", f"Expected stripped reasoning piece, got {eph[4]!r}"
+    assert "<think>" not in "".join(eph) and "</think>" not in "".join(eph)
+    assert "Old thought" not in "".join(eph)
+    assert eph[0] == profile.system(PROMPTS["CoT_adapt"]["system"])
+
+    # 2. Live `eadapt` (`keep="none"`) vs `build_adapt_prompt_from_record`: ZERO skew for BOTH ephemeral variants
+    for pv in ("adapt_v2_ephemeral", "adapt_v2_ephemeral_header"):
+        captured = []
+
+        def fake_gen(prompt_ids, max_tokens, sampling, use_lora=False):
+            assert use_lora is True
+            captured.append(TOKENIZER.decode(prompt_ids, skip_special_tokens=False))
+            # Turn 0: THINK; Turns 1..5: SKIP -> verify turn 0's thought NEVER enters subsequent prompts!
+            if len(captured) == 1:
+                reply = "Secret thought from turn 0.</think>\n\ngo north<|im_end|>"
+            else:
+                reply = "</think>\n\ngo north<|im_end|>"
+            return TOKENIZER.encode(reply, add_special_tokens=False), False
+
+        fake_gen.lora_meta = dict(prompt_version=pv, max_prompt_chars=14000)
+        ag = agent_mod.SelfEvalAgent(profile, TOKENIZER, fake_gen, "eadapt", "CoT_adapt+strictnothink")
+        assert ag.keep == "none" and ag.adaptive is True
+
+        last_think_t = None
+        hist_cmds = []
+        for t in range(6):
+            obs = f"Room obs {t}"
+            since = (t - last_think_t) if last_think_t is not None else None
+            # Simulate a training record that STILL had a reasoning piece before ephemeral stripping
+            fake_train_pieces = list(ag.pieces)
+            fake_lr = None
+            if t >= 1:
+                fake_train_pieces.insert(-1, "<think>\nSecret thought from turn 0.\n</think>\n\n")
+                fake_lr = len(fake_train_pieces) - 2
+            rec = dict(
+                pieces=fake_train_pieces,
+                obs=obs,
+                last_reasoning=fake_lr,
+                turn=t,
+                since_last_think=since,
+                history_commands=list(hist_cmds),
+            )
+            expected = adapt_lora.build_adapt_prompt_from_record(
+                rec, profile, max_prompt_chars=14000, prompt_version=pv
+            )
+            cmd = ag.act(obs)
+            assert captured[-1] == expected, f"{pv} eadapt train/eval skew at turn {t}"
+            assert "Secret thought from turn 0." not in captured[-1], f"ephemeral leaked old thought at turn {t}"
+            assert ag.last_reasoning is None
+            if pv == "adapt_v2_ephemeral_header":
+                assert captured[-1].count("[STATUS]") == 1
+            else:
+                assert "[STATUS]" not in captured[-1]
+            if t == 0:
+                last_think_t = 0
+            hist_cmds.append(cmd)
+
+        if pv == "adapt_v2_ephemeral_header":
+            assert "Turns since last think: 3-5 | Repeating recent commands: yes" in captured[4]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            meta = adapt_lora.save_adapt_meta(tmp, prompt_version=pv)
+            assert meta["prompt_version"] == pv and meta["ephemeral"] is True and meta["system_prompt"] == "CoT_adapt"
+
+    # 3. Validate all Round 3.2, Cooking-100, and OOD Treasure Hunter YAML configs + 801-state dry-runs
+    base = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+    data_files = [
+        os.path.join(base, "results_round0", "round0_states.jsonl"),
+        os.path.join(base, "results_round2", "round2_states.jsonl"),
+        os.path.join(base, "results_round25", "round25_states.jsonl"),
+    ]
+    for train_yaml, eval_yaml, expected_pv in [
+        ("round32a_eadapt_noheader_adapt_lora_8b.yaml", "round32a_eadapt_noheader_eval_cooking100_8b.yaml", "adapt_v2_ephemeral"),
+        ("round32b_eadapt_header_adapt_lora_8b.yaml", "round32b_eadapt_header_eval_cooking100_8b.yaml", "adapt_v2_ephemeral_header"),
+    ]:
+        tcfg = train_adapt_lora.load_train_config(os.path.join(base, "rl_configs", train_yaml))
+        assert tcfg["prompt_version"] == expected_pv
+        ecfg = run.load_grid(os.path.join(base, "rl_configs", eval_yaml))
+        run.check_modes(ecfg)
+        assert ecfg["modes"] == ["eadapt"] and len(ecfg["seeds"]) == 20
+        if all(os.path.isfile(p) for p in data_files):
+            info = train_adapt_lora.dry_run_summary(tcfg, data_files, tokenizer=TOKENIZER)
+            assert info["n_total"] == 801 and info["truncated"] == 0 and info["prompt_version"] == expected_pv, info
+
+    for grid_yaml in (
+        "cooking100_baselines_8b.yaml",
+        "round25_eval_cooking100_8b.yaml",
+        "round25_noheader_eval_cooking100_8b.yaml",
+        "ood_treasure_hunter_baselines_8b.yaml",
+        "ood_treasure_hunter_gate_lora_8b.yaml",
+    ):
+        g = run.load_grid(os.path.join(base, "rl_configs", grid_yaml))
+        run.check_modes(g)
+    print("ok Round 3.2 eadapt (ephemeral noheader & header), Cooking-100 & OOD treasure_hunter configs valid")
+
+
 if __name__ == "__main__":
     test_parse_adapt_modes()
     test_close_id_prompt_and_zero_skew()
@@ -420,3 +534,4 @@ if __name__ == "__main__":
     test_ladapt_end_to_end_in_engine_and_run_grid()
     test_round3_configs_and_real_dry_run()
     test_round31_adapt_v2_noheader_and_header_zero_skew()
+    test_round32_ephemeral_eadapt_zero_skew_and_configs()

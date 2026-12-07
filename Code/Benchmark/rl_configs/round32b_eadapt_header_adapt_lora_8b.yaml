@@ -1,0 +1,46 @@
+# Round 3.2b — Ephemeral Native `</think>`-LoRA WITH [STATUS] Header (`adapt_v2_ephemeral_header`, `er4`-style)
+#
+# Same ephemeral (`keep="none"`) training as Round 3.2a (all old `<think>...</think>` traces stripped
+# from history, eliminating the `kept=F` vs `kept=T` feedback trap) PLUS the 1-line `[STATUS]` header
+# (`Turn | Turns since last think | Repeating recent commands`) on the current query turn only.
+
+base_model: Qwen/Qwen3-8B
+profile: qwen3
+load_in_4bit: true
+bf16: true
+
+prompt_version: adapt_v2_ephemeral_header
+close_token: "</think>"
+max_prompt_chars: 14000
+max_seq_tokens: 4608
+max_thought_tokens: 96
+
+win_bonus: 0.10
+death_penalty: 0.20
+token_penalty: 0.015
+clip_weight: 0.25
+tie_weight: 0.01
+cont_kl_weight: 0.50
+cont_ce_weight: 0.0
+
+source_weights:
+  round25_states: 1.5
+
+val_seeds: [9, 10]
+
+lora_r: 16
+lora_alpha: 32
+lora_dropout: 0.05
+target_modules:
+  - q_proj
+  - k_proj
+  - v_proj
+  - o_proj
+
+epochs: 4
+grad_accum_steps: 8
+learning_rate: 1.0e-4
+weight_decay: 0.01
+warmup_ratio: 0.10
+max_grad_norm: 1.0
+seed: 49
