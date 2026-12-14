@@ -23,7 +23,7 @@ import yaml
 
 import json
 
-from records import LEGACY_RESULTS, game_path, model_folder, record_path, save_record
+from records import LEGACY_RESULTS, episode_stem, game_path, model_folder, record_path, save_record
 
 DEFAULTS = dict(prompts=["CoT"], max_steps=100, loop_window=20, loop_max_distinct=2)
 
@@ -241,7 +241,7 @@ def run_grid(grid, results, read=(LEGACY_RESULTS,), models=None, limit=None, n_p
                           loop_window=grid["loop_window"], loop_max_distinct=grid["loop_max_distinct"],
                           tokens=agent.token_stats(), time_kind="wall", profile=profile.name,
                           settings=engine.description, source="benchmark",
-                          log=f"level{level}-seed{seed}.log",
+                          log=f"{episode_stem(level, seed)}.log",
                           created=datetime.now(timezone.utc).isoformat(timespec="seconds"))
             save_record(record_path(results, *game_id), record)
 

@@ -28,12 +28,17 @@ def model_folder(model):
     return model.replace("/", "__")
 
 
+def episode_stem(level, seed):
+    """Filename stem for an episode: 'seed<S>' for level-less games (e.g. simple), else 'level<L>-seed<S>'."""
+    return f"seed{seed}" if level is None else f"level{level}-seed{seed}"
+
+
 def record_path(results, model, game, prompt, mode, level, seed):
-    return os.path.join(results, model_folder(model), game, prompt, mode, f"level{level}-seed{seed}.json")
+    return os.path.join(results, model_folder(model), game, prompt, mode, f"{episode_stem(level, seed)}.json")
 
 
 def game_path(game, level, seed, games_folder=GAMES_FOLDER):
-    return os.path.join(games_folder, game, f"level{level}-seed{seed}.z8")
+    return os.path.join(games_folder, game, f"{episode_stem(level, seed)}.z8")
 
 
 def save_record(path, record):

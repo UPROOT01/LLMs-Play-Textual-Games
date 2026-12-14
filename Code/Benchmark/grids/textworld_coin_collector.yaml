@@ -1,0 +1,24 @@
+# Coin Collector across the non-trivial difficulty transition (levels 5, 7, 9, 11, 13 x seeds 1-10 = 50 games/mode).
+# Levels 1-4 saturate near 1.0 for all thinking modes; levels 5-13 span 0.90 -> 0.10 on Qwen3-4B.
+# Tests the full retention spectrum (0, r4, er4, lr4, lsr4, e1) plus random control (grand25) and refusal gate (gfail),
+# with clean per-model thinking controls across scales and families.
+models:
+  - Qwen/Qwen3-8B-FP8
+  - Qwen/Qwen3-14B-AWQ
+  - Qwen/Qwen3-4B
+  - Qwen/Qwen3-1.7B
+  - openai/gpt-oss-20b
+modes: ["0", r4, er4, lr4, lsr4, grand25, gfail, e1]
+prompts: [CoT+strictnothink]
+model_prompts:
+  Qwen/Qwen3-8B-FP8: [CoT+strictnothink]
+  Qwen/Qwen3-14B-AWQ: [CoT+strictnothink]
+  Qwen/Qwen3-4B: [CoT+nonempty+strictnothink]
+  Qwen/Qwen3-1.7B: [CoT+nonempty+strictnothink]
+  openai/gpt-oss-20b: [CoT+oneline]
+games:
+  coin_collector: [5, 7, 9, 11, 13]
+seeds: 1-10
+max_steps: 100
+loop_window: 20
+loop_max_distinct: 2

@@ -421,6 +421,34 @@ def test_safe_env_command():
     print("ok _safe_env_command (UTF-8 truncation & NUL stripping before env.step)")
 
 
+def test_levelless_simple_game():
+    """Level-less games like `simple` (seed1.z8 .. seed50.z8) use level=None and seed<S>.json/.log paths."""
+    assert os.path.exists(game_path("simple", None, 1)), game_path("simple", None, 1)
+    assert game_path("simple", None, 1).endswith(os.path.join("simple", "seed1.z8"))
+    assert record_path("res", "Qwen/Qwen3-4B", "simple", "CoT", "er4", None, 7).endswith(
+        os.path.join("er4", "seed7.json")
+    )
+    engine.make_env = FakeEnv
+    engine.Engine = FakeEngine
+    FakeEngine.loaded = []
+    results = tempfile.mkdtemp()
+    grid = dict(run.DEFAULTS, models=["Qwen/Qwen3-4B"], modes=["0", "er4"],
+                prompts=["CoT+nonempty+strictnothink"], games={"simple": [None]},
+                seeds=[1, 2], max_steps=10, loop_window=10)
+    run.run_grid(grid, results, read=[], n_parallel=2, verbose=False)
+    rec_file = record_path(results, "Qwen/Qwen3-4B", "simple", "CoT+nonempty+strictnothink", "er4", None, 1)
+    assert os.path.exists(rec_file) and os.path.exists(rec_file[:-5] + ".log")
+    rec = json.load(open(rec_file))
+    assert rec["level"] is None and rec["seed"] == 1 and rec["log"] == "seed1.log"
+    table = load_table(results)
+    assert len(table) == 4, len(table)
+    # Re-running skips all 4 finished games
+    FakeEngine.loaded = []
+    run.run_grid(grid, results, read=[], n_parallel=2, verbose=False)
+    assert FakeEngine.loaded == [], FakeEngine.loaded
+    print("ok level-less simple game: paths, run_grid, skipping, load_table")
+
+
 if __name__ == "__main__":
     test_grid_files()
     test_context_budget()
@@ -429,4 +457,5 @@ if __name__ == "__main__":
     test_kv_usage_display()
     test_model_prompts_and_isolation()
     test_safe_env_command()
+    test_levelless_simple_game()
     test_run_grid()
