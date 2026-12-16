@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Wait until an NVIDIA GPU stays continuously free, then run any command in its place (via `exec`).
 # Ignores Graphic desktop processes (e.g. gdm/gnome-shell/Xorg using ~20 MiB); checks total VRAM < 256 MiB,
-# GPU utilization <= 10%, and 0 Compute apps continuously for 60 seconds (polling every 5s).
+# GPU utilization <= 10%, and 0 Compute apps continuously for 15 minutes (900s, polling every 5s).
 #
 # Usage:
 #   ./wait_for_gpu.sh [options] [--] <command> [args...]
@@ -11,7 +11,7 @@
 #   --max-mem <MiB>     Occupied VRAM must stay strictly below this (default: 256)
 #   --max-util <pct>    Max GPU utilization % allowed (default: 10)
 #   --interval <sec>    Seconds between checks (default: 5)
-#   --hold <sec>        Continuous free duration required before launching (default: 60)
+#   --hold <sec>        Continuous free duration required before launching (default: 900 = 15 min)
 #   --allow-procs       Ignore Compute PIDs (judge only by memory & utilization)
 #   --timeout <sec>     Optional max seconds to wait before exiting 124 (default: 0 = unlimited)
 #   --check-only        Check once and exit 0 if free, 1 if busy (no command needed)
@@ -20,7 +20,7 @@
 # Examples:
 #   ./wait_for_gpu.sh bash run_textworld_suite.sh --suite polish,simple
 #   nohup ./wait_for_gpu.sh bash run_textworld_suite.sh > textworld_suite.log 2>&1 &
-#   ./wait_for_gpu.sh --max-mem 256 --interval 5 --hold 60 -- python run_remote.py grids/textworld_simple.yaml
+#   ./wait_for_gpu.sh --max-mem 256 --interval 5 --hold 900 -- python run_remote.py grids/textworld_simple.yaml
 
 set -euo pipefail
 
@@ -28,7 +28,7 @@ GPU_ID="${GPU_ID:-0}"
 MAX_MEM_MIB="${GPU_MAX_MEM_MIB:-256}"
 MAX_UTIL="${GPU_MAX_UTIL:-10}"
 INTERVAL="${GPU_POLL_SEC:-5}"
-HOLD_SEC="${GPU_HOLD_SEC:-60}"
+HOLD_SEC="${GPU_HOLD_SEC:-900}"
 ALLOW_PROCS=0
 TIMEOUT=0
 CHECK_ONLY=0
@@ -106,18 +106,23 @@ echo "[$(ts)] Queued command: $*"
 START_EPOCH="$(date +%s)"
 FREE_SINCE=""
 LAST_BUSY_LOG=0
+LAST_FREE_LOG=0
 
 while true; do
   NOW="$(date +%s)"
   if is_gpu_free; then
     if [[ -z "$FREE_SINCE" ]]; then
       FREE_SINCE="$NOW"
+      LAST_FREE_LOG="$NOW"
+      echo "[$(ts)] GPU $GPU_ID FREE ($LAST_STATUS) — starting ${HOLD_SEC}s hold timer"
     fi
     FREE_FOR=$((NOW - FREE_SINCE))
-    echo "[$(ts)] GPU $GPU_ID FREE ($LAST_STATUS) — held ${FREE_FOR}s/${HOLD_SEC}s"
     if [[ "$FREE_FOR" -ge "$HOLD_SEC" ]]; then
-      echo "[$(ts)] GPU $GPU_ID stayed free for ${FREE_FOR}s. Launching: $*"
+      echo "[$(ts)] GPU $GPU_ID stayed free for ${FREE_FOR}s/${HOLD_SEC}s. Launching: $*"
       exec "$@"
+    elif [[ $((NOW - LAST_FREE_LOG)) -ge 60 ]]; then
+      echo "[$(ts)] GPU $GPU_ID FREE ($LAST_STATUS) — held ${FREE_FOR}s/${HOLD_SEC}s"
+      LAST_FREE_LOG="$NOW"
     fi
   else
     if [[ -n "$FREE_SINCE" ]]; then

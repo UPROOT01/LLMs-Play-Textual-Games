@@ -21,7 +21,7 @@
 #   nohup bash run_textworld_suite.sh > textworld_suite.log 2>&1 &
 #   tail -f textworld_suite.log
 #
-#   # Wait until the GPU stays idle (<256 MiB used & no compute PIDs for 60s, checking every 5s), then launch:
+#   # Wait until the GPU stays idle (<256 MiB used & no compute PIDs for 15 min, checking every 5s), then launch:
 #   nohup bash run_textworld_suite.sh --wait-gpu > textworld_suite.log 2>&1 &
 #   tail -f textworld_suite.log
 #
@@ -48,7 +48,7 @@ GPU_MEM_UTIL="${GPU_MEM_UTIL:-0.9}"
 GPU_ID="${GPU_ID:-0}"
 GPU_MAX_MEM_MIB="${GPU_MAX_MEM_MIB:-256}"
 GPU_POLL_SEC="${GPU_POLL_SEC:-5}"
-GPU_HOLD_SEC="${GPU_HOLD_SEC:-60}"
+GPU_HOLD_SEC="${GPU_HOLD_SEC:-900}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
